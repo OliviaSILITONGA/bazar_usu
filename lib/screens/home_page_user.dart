@@ -50,6 +50,21 @@ class _HomePageUserState extends State<HomePageUser> {
     return 'Rp $formatted';
   }
 
+  double _parseRating(Map<String, dynamic> data) {
+    final raw =
+        data['rating'] ?? data['averageRating'] ?? data['avgRating'] ?? 0.0;
+    if (raw is num) return raw.toDouble();
+    return double.tryParse(raw.toString()) ?? 0.0;
+  }
+
+  int _parseReviewCount(Map<String, dynamic> data) {
+    final raw =
+        data['reviewCount'] ?? data['totalReviews'] ?? data['ratingCount'] ?? 0;
+    if (raw is int) return raw;
+    if (raw is num) return raw.toInt();
+    return int.tryParse(raw.toString()) ?? 0;
+  }
+
   Stream<ProductList> _productsStream() {
     return FirebaseFirestore.instance.collection('products').snapshots().map((
       snapshot,
@@ -82,10 +97,27 @@ class _HomePageUserState extends State<HomePageUser> {
           description: (data['description'] ?? data['deskripsi'] ?? '')
               .toString(),
           isPromo: data['isPromo'] == true || data['promo'] == true,
+          rating: _parseRating(data),
+          reviewCount: _parseReviewCount(data),
           reviews: const [],
         );
       }).toList();
     });
+  }
+
+  List<ProductData> _getTopRatedProducts(
+    ProductList allProducts, {
+    int limit = 3,
+  }) {
+    final sorted = List<ProductData>.from(allProducts)
+      ..sort((a, b) {
+        final ratingDiff = b.rating.compareTo(a.rating);
+        if (ratingDiff != 0) return ratingDiff;
+        final reviewDiff = b.reviewCount.compareTo(a.reviewCount);
+        if (reviewDiff != 0) return reviewDiff;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    return sorted.take(limit).toList();
   }
 
   List<ProductData> _filterProducts(ProductList allProducts) {
@@ -127,6 +159,10 @@ class _HomePageUserState extends State<HomePageUser> {
                 final promoProducts = allProducts
                     .where((p) => p.isPromo)
                     .toList();
+                final topFavoriteProducts = _getTopRatedProducts(
+                  allProducts,
+                  limit: 3,
+                );
 
                 return SingleChildScrollView(
                   child: Column(
@@ -156,6 +192,14 @@ class _HomePageUserState extends State<HomePageUser> {
                           const SizedBox(height: 24),
                         ],
                         const _SectionTitle(title: 'Produk Favorite'),
+                        const SizedBox(height: 12),
+                        topFavoriteProducts.isEmpty
+                            ? const _EmptyBackendState(
+                                message: 'Belum ada produk di database',
+                              )
+                            : _TopFavoriteStrip(products: topFavoriteProducts),
+                        const SizedBox(height: 24),
+                        const _SectionTitle(title: 'Semua Produk'),
                         const SizedBox(height: 12),
                         allProducts.isEmpty
                             ? const _EmptyBackendState(
@@ -499,8 +543,8 @@ class _PromoCard extends StatelessWidget {
                             storeName: data.seller,
                             originalPrice: data.priceInt,
                             discountPrice: data.priceInt,
-                            rating: 0,
-                            reviewCount: 0,
+                            rating: data.rating,
+                            reviewCount: data.reviewCount,
                             prepTime: '15-20 min',
                             kcal: 250,
                             description: data.description,
@@ -571,6 +615,8 @@ class ProductData {
   final String category;
   final String description;
   final bool isPromo;
+  final double rating;
+  final int reviewCount;
   final List<ReviewData> reviews;
 
   const ProductData({
@@ -583,8 +629,207 @@ class ProductData {
     required this.category,
     this.description = '',
     this.isPromo = false,
+    this.rating = 0.0,
+    this.reviewCount = 0,
     this.reviews = const [],
   });
+}
+
+// ==================== 3 PRODUK FAVORITE (BERDASARKAN RATING) ====================
+class _TopFavoriteStrip extends StatelessWidget {
+  final List<ProductData> products;
+  const _TopFavoriteStrip({required this.products});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        children: [
+          for (var i = 0; i < products.length; i++) ...[
+            _FavoriteRectangleCard(data: products[i]),
+            if (i != products.length - 1) const SizedBox(height: 12),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FavoriteRectangleCard extends StatelessWidget {
+  final ProductData data;
+  const _FavoriteRectangleCard({required this.data});
+
+  Widget _buildThumbnail(String imageSource) {
+    if (imageSource.isEmpty) {
+      return Container(
+        width: 84,
+        height: 84,
+        color: kLightGreen,
+        child: Icon(
+          Icons.image_outlined,
+          color: kDarkGreen.withValues(alpha: 0.4),
+          size: 28,
+        ),
+      );
+    }
+
+    if (imageSource.startsWith('http://') ||
+        imageSource.startsWith('https://')) {
+      return Image.network(
+        imageSource,
+        width: 84,
+        height: 84,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => Container(
+          width: 84,
+          height: 84,
+          color: kLightGreen,
+          child: Icon(
+            Icons.image_outlined,
+            color: kDarkGreen.withValues(alpha: 0.4),
+            size: 28,
+          ),
+        ),
+      );
+    }
+
+    try {
+      final cleanBase64 = imageSource.contains(',')
+          ? imageSource.split(',').last
+          : imageSource;
+      return Image.memory(
+        base64Decode(cleanBase64),
+        width: 84,
+        height: 84,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => Container(
+          width: 84,
+          height: 84,
+          color: kLightGreen,
+          child: Icon(
+            Icons.image_outlined,
+            color: kDarkGreen.withValues(alpha: 0.4),
+            size: 28,
+          ),
+        ),
+      );
+    } catch (_) {
+      return Container(
+        width: 84,
+        height: 84,
+        color: kLightGreen,
+        child: Icon(
+          Icons.image_outlined,
+          color: kDarkGreen.withValues(alpha: 0.4),
+          size: 28,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ProductDetailPage(
+              name: data.name,
+              storeName: data.seller,
+              originalPrice: data.priceInt,
+              discountPrice: data.priceInt,
+              rating: data.rating,
+              reviewCount: data.reviewCount,
+              prepTime: '15-20 min',
+              kcal: 250,
+              description: data.description,
+              image: data.image,
+              reviews: data.reviews,
+            ),
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: kDarkGreen.withValues(alpha: 0.15)),
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: _buildThumbnail(data.image),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    data.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: kDarkGreen,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    data.price,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.bold,
+                      color: kDarkGreen,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  GestureDetector(
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              StoreDetailPage(storeName: data.seller),
+                        ),
+                      );
+                    },
+                    child: Text(
+                      data.seller,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: kDarkGreen.withValues(alpha: 0.7),
+                        decoration: TextDecoration.underline,
+                        decorationColor: kDarkGreen.withValues(alpha: 0.35),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: kLightGreen,
+                shape: BoxShape.circle,
+                border: Border.all(color: kDarkGreen.withValues(alpha: 0.4)),
+              ),
+              child: const Icon(Icons.add, size: 18, color: kDarkGreen),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ==================== GRID PRODUK ====================
@@ -687,8 +932,8 @@ class _ProductCard extends StatelessWidget {
               storeName: data.seller,
               originalPrice: data.priceInt,
               discountPrice: data.priceInt,
-              rating: 0,
-              reviewCount: 0,
+              rating: data.rating,
+              reviewCount: data.reviewCount,
               prepTime: '15-20 min',
               kcal: 250,
               description: data.description,
