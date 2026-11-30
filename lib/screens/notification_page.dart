@@ -13,6 +13,7 @@ class NotifData {
   final String message;
   final String time;
   final DateTime createdAt;
+  final String reason;
   bool isRead;
 
   NotifData({
@@ -22,6 +23,7 @@ class NotifData {
     required this.message,
     required this.time,
     DateTime? createdAt,
+    this.reason = '',
     this.isRead = false,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -58,6 +60,7 @@ class NotifData {
       message: (data['message'] ?? '').toString(),
       time: _formatTimeAgo(dt),
       createdAt: dt,
+      reason: (data['reason'] ?? data['rejectionReason'] ?? '').toString(),
       isRead: data['isRead'] == true,
     );
   }
@@ -78,6 +81,7 @@ class NotificationService {
     String? orderId,
     String? storeName,
     String? status,
+    String? reason,
   }) async {
     final targetUid = userId.trim();
     if (targetUid.isEmpty) return;
@@ -90,6 +94,7 @@ class NotificationService {
       'orderId': orderId ?? '',
       'storeName': storeName ?? '',
       'status': status ?? '',
+      'reason': (reason ?? '').trim(),
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -101,6 +106,7 @@ class NotificationService {
     required String storeName,
     required String newStatus,
     List<String> itemNames = const [],
+    String? reason,
   }) async {
     final cleanBuyerId = buyerId.trim();
     if (cleanBuyerId.isEmpty) return;
@@ -109,6 +115,8 @@ class NotificationService {
     final itemsSummary = itemNames.where((e) => e.trim().isNotEmpty).join(', ');
     final itemLabel = itemsSummary.isNotEmpty ? ' ($itemsSummary)' : '';
     final statusLower = newStatus.trim().toLowerCase();
+    final cleanReason = (reason ?? '').trim();
+    final reasonSuffix = cleanReason.isNotEmpty ? ' Alasan: $cleanReason.' : '';
 
     String title;
     String message;
@@ -120,8 +128,9 @@ class NotificationService {
     } else if (statusLower == 'ditolak') {
       title = 'Pesanan ditolak oleh $cleanStore';
       message =
-          'Maaf, pesananmu$itemLabel di $cleanStore ditolak. Cek tab Ditolak di halaman pesanan untuk detailnya.';
-    } else if (statusLower == 'untuk diulas') {
+          'Maaf, pesananmu$itemLabel di $cleanStore ditolak.$reasonSuffix Cek tab Ditolak di halaman pesanan untuk detailnya.';
+    } else if (statusLower == 'untuk diulas' ||
+        statusLower == 'produk diterima') {
       title = 'Pesanan tiba / siap diulas';
       message =
           'Pesananmu$itemLabel dari $cleanStore sudah diterima. Yuk beri ulasan atau selesaikan pesanan!';
@@ -147,6 +156,7 @@ class NotificationService {
       orderId: orderId,
       storeName: cleanStore,
       status: newStatus,
+      reason: cleanReason,
     );
   }
 

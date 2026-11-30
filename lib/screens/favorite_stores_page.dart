@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -24,6 +26,35 @@ class FavoriteStoresPage extends StatelessWidget {
         }
       }
       return counts;
+    });
+  }
+
+  Stream<Map<String, String>> _storeImagesByNameStream() {
+    return FirebaseFirestore.instance.collection('tenants').snapshots().map((
+      snapshot,
+    ) {
+      final images = <String, String>{};
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final name =
+            (data['namaToko'] ?? data['storeName'] ?? data['name'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase();
+        final img =
+            (data['fotoBase64'] ??
+                    data['imageBase64'] ??
+                    data['foto'] ??
+                    data['imageUrl'] ??
+                    data['image'] ??
+                    '')
+                .toString()
+                .trim();
+        if (name.isNotEmpty && img.isNotEmpty) {
+          images[name] = img;
+        }
+      }
+      return images;
     });
   }
 
@@ -59,22 +90,33 @@ class FavoriteStoresPage extends StatelessWidget {
                       final productCounts =
                           countSnapshot.data ?? const <String, int>{};
 
-                      return ListView.separated(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        itemCount: stores.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 12),
-                        itemBuilder: (context, index) {
-                          final profile = stores[index];
-                          final key = profile.name.trim().toLowerCase();
-                          final liveCount =
-                              productCounts[key] ?? profile.products.length;
+                      return StreamBuilder<Map<String, String>>(
+                        stream: _storeImagesByNameStream(),
+                        builder: (context, imageSnapshot) {
+                          final tenantImages =
+                              imageSnapshot.data ?? const <String, String>{};
 
-                          return _FavoriteStoreTile(
-                            profile: profile,
-                            productCount: liveCount,
+                          return ListView.separated(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            itemCount: stores.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (context, index) {
+                              final profile = stores[index];
+                              final key = profile.name.trim().toLowerCase();
+                              final liveCount =
+                                  productCounts[key] ?? profile.products.length;
+                              final resolvedImage = tenantImages[key] ?? '';
+
+                              return _FavoriteStoreTile(
+                                profile: profile,
+                                productCount: liveCount,
+                                imageSource: resolvedImage,
+                              );
+                            },
                           );
                         },
                       );
@@ -128,7 +170,51 @@ class _TopBar extends StatelessWidget {
 class _FavoriteStoreTile extends StatelessWidget {
   final StoreProfileData profile;
   final int productCount;
-  const _FavoriteStoreTile({required this.profile, required this.productCount});
+  final String imageSource;
+
+  const _FavoriteStoreTile({
+    required this.profile,
+    required this.productCount,
+    required this.imageSource,
+  });
+
+  Widget _buildStoreAvatar() {
+    final fallback = Icon(
+      Icons.storefront_outlined,
+      color: kDarkGreen.withValues(alpha: 0.7),
+      size: 26,
+    );
+
+    if (imageSource.isEmpty) {
+      return fallback;
+    }
+
+    if (imageSource.startsWith('http://') ||
+        imageSource.startsWith('https://')) {
+      return Image.network(
+        imageSource,
+        width: 56,
+        height: 56,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    }
+
+    try {
+      final cleanBase64 = imageSource.contains(',')
+          ? imageSource.split(',').last
+          : imageSource;
+      return Image.memory(
+        base64Decode(cleanBase64),
+        width: 56,
+        height: 56,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    } catch (_) {
+      return fallback;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -158,11 +244,8 @@ class _FavoriteStoreTile extends StatelessWidget {
                 color: kLightGreen,
                 border: Border.all(color: kDarkGreen.withValues(alpha: 0.3)),
               ),
-              child: Icon(
-                Icons.storefront_outlined,
-                color: kDarkGreen.withValues(alpha: 0.7),
-                size: 26,
-              ),
+              clipBehavior: Clip.antiAlias,
+              child: _buildStoreAvatar(),
             ),
             const SizedBox(width: 14),
             Expanded(

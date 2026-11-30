@@ -107,7 +107,7 @@ class _HomePageUserState extends State<HomePageUser> {
 
   List<ProductData> _getTopRatedProducts(
     ProductList allProducts, {
-    int limit = 3,
+    int limit = 2,
   }) {
     final sorted = List<ProductData>.from(allProducts)
       ..sort((a, b) {
@@ -156,9 +156,7 @@ class _HomePageUserState extends State<HomePageUser> {
 
                 final allProducts = snapshot.data ?? const <ProductData>[];
                 final filtered = _filterProducts(allProducts);
-                final promoProducts = allProducts
-                    .where((p) => p.isPromo)
-                    .toList();
+                // 3 produk dengan rating tertinggi (dipakai banner di atas)
                 final topFavoriteProducts = _getTopRatedProducts(
                   allProducts,
                   limit: 3,
@@ -187,8 +185,8 @@ class _HomePageUserState extends State<HomePageUser> {
                             ? const _EmptySearchResult()
                             : _ProductGrid(products: filtered),
                       ] else ...[
-                        if (promoProducts.isNotEmpty) ...[
-                          _PromoBanner(products: promoProducts),
+                        if (topFavoriteProducts.isNotEmpty) ...[
+                          _FavoriteBanner(products: topFavoriteProducts),
                           const SizedBox(height: 24),
                         ],
                         const _SectionTitle(title: 'Produk Favorite'),
@@ -410,29 +408,37 @@ class _CategoryItem extends StatelessWidget {
   }
 }
 
-// ==================== BANNER PROMO ====================
-class _PromoBanner extends StatelessWidget {
+// ==================== BANNER 3 PRODUK FAVORIT (BISA DIGESER) ====================
+class _FavoriteBanner extends StatelessWidget {
   final List<ProductData> products;
-  const _PromoBanner({required this.products});
+  const _FavoriteBanner({required this.products});
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    // Lebar kartu ~78% layar, jadi kartu berikutnya terlihat sedikit di kanan
+    // (tanda bahwa banner bisa digeser ke samping).
+    final cardWidth = (screenWidth * 0.78).clamp(260.0, 420.0).toDouble();
+
     return SizedBox(
-      height: 160,
+      height: 150,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: products.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 12),
-        itemBuilder: (context, index) => _PromoCard(data: products[index]),
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (context, index) =>
+            _FavoriteBannerCard(data: products[index], width: cardWidth),
       ),
     );
   }
 }
 
-class _PromoCard extends StatelessWidget {
+class _FavoriteBannerCard extends StatelessWidget {
   final ProductData data;
-  const _PromoCard({required this.data});
+  final double width;
+  const _FavoriteBannerCard({required this.data, required this.width});
 
   Widget _buildBannerImage(String imageSource) {
     if (imageSource.startsWith('http://') ||
@@ -440,6 +446,7 @@ class _PromoCard extends StatelessWidget {
       return Image.network(
         imageSource,
         fit: BoxFit.cover,
+        alignment: Alignment.centerRight,
         errorBuilder: (_, _, _) => const SizedBox.shrink(),
       );
     }
@@ -452,6 +459,7 @@ class _PromoCard extends StatelessWidget {
         return Image.memory(
           base64Decode(cleanBase64),
           fit: BoxFit.cover,
+          alignment: Alignment.centerRight,
           errorBuilder: (_, _, _) => const SizedBox.shrink(),
         );
       } catch (_) {
@@ -462,121 +470,139 @@ class _PromoCard extends StatelessWidget {
     return const SizedBox.shrink();
   }
 
+  void _openDetail(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ProductDetailPage(
+          name: data.name,
+          storeName: data.seller,
+          originalPrice: data.priceInt,
+          discountPrice: data.priceInt,
+          rating: data.rating,
+          reviewCount: data.reviewCount,
+          prepTime: '15-20 min',
+          kcal: 250,
+          description: data.description,
+          image: data.image,
+          reviews: data.reviews,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 280,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Container(color: kDarkGreen.withValues(alpha: 0.65)),
-            _buildBannerImage(data.image),
-            Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: 0.05),
-                    Colors.black.withValues(alpha: 0.6),
+    return GestureDetector(
+      onTap: () => _openDetail(context),
+      child: SizedBox(
+        width: width,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Container(color: kDarkGreen.withValues(alpha: 0.65)),
+              _buildBannerImage(data.image),
+
+              // Gelap di kiri (supaya teks terbaca), transparan di kanan
+              // (supaya foto makanan tetap kelihatan).
+              Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.72),
+                      Colors.black.withValues(alpha: 0.35),
+                      Colors.black.withValues(alpha: 0.0),
+                    ],
+                    stops: const [0.0, 0.5, 1.0],
+                  ),
+                ),
+              ),
+
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: width * 0.65,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            data.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            data.price,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          GestureDetector(
+                            onTap: () {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      StoreDetailPage(storeName: data.seller),
+                                ),
+                              );
+                            },
+                            child: Text(
+                              data.seller,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.95),
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    GestureDetector(
+                      onTap: () => _openDetail(context),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFCCD9C4),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: const Text(
+                          'Lihat Detail',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: kDarkGreen,
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    data.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
-                    ),
-                  ),
-                  Text(
-                    data.price,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              StoreDetailPage(storeName: data.seller),
-                        ),
-                      );
-                    },
-                    child: Text(
-                      data.seller,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        fontSize: 12,
-                        decoration: TextDecoration.underline,
-                        decorationColor: Colors.white.withValues(alpha: 0.6),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  GestureDetector(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ProductDetailPage(
-                            name: data.name,
-                            storeName: data.seller,
-                            originalPrice: data.priceInt,
-                            discountPrice: data.priceInt,
-                            rating: data.rating,
-                            reviewCount: data.reviewCount,
-                            prepTime: '15-20 min',
-                            kcal: 250,
-                            description: data.description,
-                            image: data.image,
-                            reviews: data.reviews,
-                          ),
-                        ),
-                      );
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: kLightGreen,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: const Text(
-                        'Lihat Detail',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: kDarkGreen,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -635,62 +661,63 @@ class ProductData {
   });
 }
 
-// ==================== 3 PRODUK FAVORITE (BERDASARKAN RATING) ====================
+// ==================== 2 PRODUK FAVORITE (BERDASARKAN RATING) ====================
+/// Dua kartu berdampingan sesuai desain: foto di atas, lalu nama,
+/// harga + toko di kiri, dan tombol "+" di kanan.
 class _TopFavoriteStrip extends StatelessWidget {
   final List<ProductData> products;
   const _TopFavoriteStrip({required this.products});
 
   @override
   Widget build(BuildContext context) {
+    final items = products.take(2).toList();
+
+    // Selalu 2 kolom supaya lebar kartu tetap sama walau produknya baru 1.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Column(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < products.length; i++) ...[
-            _FavoriteRectangleCard(data: products[i]),
-            if (i != products.length - 1) const SizedBox(height: 12),
-          ],
+          Expanded(child: _FavoriteCard(data: items[0])),
+          const SizedBox(width: 14),
+          Expanded(
+            child: items.length > 1
+                ? _FavoriteCard(data: items[1])
+                : const SizedBox.shrink(),
+          ),
         ],
       ),
     );
   }
 }
 
-class _FavoriteRectangleCard extends StatelessWidget {
+class _FavoriteCard extends StatelessWidget {
   final ProductData data;
-  const _FavoriteRectangleCard({required this.data});
+  const _FavoriteCard({required this.data});
 
-  Widget _buildThumbnail(String imageSource) {
-    if (imageSource.isEmpty) {
-      return Container(
-        width: 84,
-        height: 84,
-        color: kLightGreen,
-        child: Icon(
-          Icons.image_outlined,
-          color: kDarkGreen.withValues(alpha: 0.4),
-          size: 28,
-        ),
-      );
-    }
+  Widget _imagePlaceholder() {
+    return Container(
+      width: double.infinity,
+      alignment: Alignment.center,
+      color: kLightGreen,
+      child: Icon(
+        Icons.image_outlined,
+        color: kDarkGreen.withValues(alpha: 0.4),
+        size: 32,
+      ),
+    );
+  }
+
+  Widget _buildImage(String imageSource) {
+    if (imageSource.isEmpty) return _imagePlaceholder();
 
     if (imageSource.startsWith('http://') ||
         imageSource.startsWith('https://')) {
       return Image.network(
         imageSource,
-        width: 84,
-        height: 84,
+        width: double.infinity,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => Container(
-          width: 84,
-          height: 84,
-          color: kLightGreen,
-          child: Icon(
-            Icons.image_outlined,
-            color: kDarkGreen.withValues(alpha: 0.4),
-            size: 28,
-          ),
-        ),
+        errorBuilder: (_, _, _) => _imagePlaceholder(),
       );
     }
 
@@ -700,31 +727,12 @@ class _FavoriteRectangleCard extends StatelessWidget {
           : imageSource;
       return Image.memory(
         base64Decode(cleanBase64),
-        width: 84,
-        height: 84,
+        width: double.infinity,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => Container(
-          width: 84,
-          height: 84,
-          color: kLightGreen,
-          child: Icon(
-            Icons.image_outlined,
-            color: kDarkGreen.withValues(alpha: 0.4),
-            size: 28,
-          ),
-        ),
+        errorBuilder: (_, _, _) => _imagePlaceholder(),
       );
     } catch (_) {
-      return Container(
-        width: 84,
-        height: 84,
-        color: kLightGreen,
-        child: Icon(
-          Icons.image_outlined,
-          color: kDarkGreen.withValues(alpha: 0.4),
-          size: 28,
-        ),
-      );
+      return _imagePlaceholder();
     }
   }
 
@@ -752,78 +760,107 @@ class _FavoriteRectangleCard extends StatelessWidget {
         );
       },
       child: Container(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: kDarkGreen.withValues(alpha: 0.15)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.06),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Foto (dengan sudut membulat di dalam kartu)
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: _buildThumbnail(data.image),
+              child: AspectRatio(
+                aspectRatio: 1.6,
+                child: _buildImage(data.image),
+              ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
+            const SizedBox(height: 10),
+
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Nama produk
                   Text(
                     data.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: kDarkGreen,
-                    ),
+                    style: const TextStyle(fontSize: 13, color: kDarkGreen),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    data.price,
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.bold,
-                      color: kDarkGreen,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  GestureDetector(
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              StoreDetailPage(storeName: data.seller),
+
+                  // Harga + toko (kiri) dan tombol "+" (kanan)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              data.price,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                                color: kDarkGreen,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            GestureDetector(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        StoreDetailPage(storeName: data.seller),
+                                  ),
+                                );
+                              },
+                              child: Text(
+                                data.seller,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: kDarkGreen.withValues(alpha: 0.8),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      );
-                    },
-                    child: Text(
-                      data.seller,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: kDarkGreen.withValues(alpha: 0.7),
-                        decoration: TextDecoration.underline,
-                        decorationColor: kDarkGreen.withValues(alpha: 0.35),
                       ),
-                    ),
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: kDarkGreen.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.add,
+                          size: 20,
+                          color: kDarkGreen,
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 4),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: kLightGreen,
-                shape: BoxShape.circle,
-                border: Border.all(color: kDarkGreen.withValues(alpha: 0.4)),
-              ),
-              child: const Icon(Icons.add, size: 18, color: kDarkGreen),
             ),
           ],
         ),

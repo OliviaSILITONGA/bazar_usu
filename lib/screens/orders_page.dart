@@ -74,14 +74,16 @@ class _OrdersPageState extends State<OrdersPage> {
                     final s = o.status.toLowerCase();
                     final bool matchesTab;
                     if (currentTab == 'Akan Diterima') {
-                      // Mencakup pesanan yang masih menunggu konfirmasi penjual ('pending' / 'baru' / 'perlu dibayar')
-                      // maupun yang sudah diterima penjual ('akan diterima' / 'diproses')
+                      // Mencakup pesanan pending/baru, sudah diterima penjual ('akan diterima' / 'diproses'),
+                      // maupun yang sudah ditekan 'Pesanan Diterima' oleh pembeli ('produk diterima' / 'diterima')
                       matchesTab =
                           s == 'akan diterima' ||
                           s == 'pending' ||
                           s == 'baru' ||
                           s == 'diproses' ||
-                          s == 'perlu dibayar';
+                          s == 'perlu dibayar' ||
+                          s == 'produk diterima' ||
+                          s == 'diterima';
                     } else {
                       matchesTab = s == currentTab.toLowerCase();
                     }
@@ -380,8 +382,10 @@ class _OrderCard extends StatelessWidget {
         statusLower == 'pending' ||
         statusLower == 'baru' ||
         statusLower == 'perlu dibayar';
-    final isAccepted =
+    final isAcceptedBySeller =
         statusLower == 'akan diterima' || statusLower == 'diproses';
+    final isProductReceived =
+        statusLower == 'produk diterima' || statusLower == 'diterima';
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -438,9 +442,18 @@ class _OrderCard extends StatelessWidget {
                     ),
                   ),
                 )
+              else if (isProductReceived)
+                const Text(
+                  'Produk Diterima',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: kDarkGreen,
+                  ),
+                )
               else
                 Text(
-                  isAccepted ? 'Akan Diterima' : order.status,
+                  isAcceptedBySeller ? 'Akan Diterima' : order.status,
                   style: const TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.bold,
@@ -570,138 +583,194 @@ class _OrderCard extends StatelessWidget {
                 ),
               ),
             ),
-          ] else if (isAccepted ||
-              statusLower == 'untuk diulas' ||
-              statusLower == 'pengembalian') ...[
+          ] else if (isAcceptedBySeller) ...[
             const SizedBox(height: 12),
             Align(
               alignment: Alignment.centerRight,
-              child: statusLower == 'untuk diulas'
-                  ? Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.end,
-                      children: [
-                        OutlinedButton(
-                          onPressed: () => _openReturnDialog(context),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.redAccent,
-                            side: const BorderSide(color: Colors.redAccent),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                          ),
-                          child: const Text(
-                            'Kembalikan',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        OutlinedButton(
-                          onPressed: () => _handleReviewAction(context),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: kDarkGreen,
-                            side: const BorderSide(color: kDarkGreen),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                          ),
-                          child: const Text(
-                            'Beri Ulasan',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        ElevatedButton(
-                          onPressed: () =>
-                              _advanceStatus(context, 'Pesanan Selesai'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: kDarkGreen,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                          ),
-                          child: const Text(
-                            'Selesaikan Pesanan',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : statusLower == 'pengembalian'
-                  ? ElevatedButton(
-                      onPressed: () =>
-                          _advanceStatus(context, 'Pesanan Selesai'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: kDarkGreen,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
+              child: ElevatedButton(
+                onPressed: () => _advanceStatus(context, 'Produk Diterima'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kDarkGreen,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                child: const Text(
+                  'Pesanan Diterima',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ] else if (isProductReceived) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => _openReturnDialog(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.redAccent,
+                      side: const BorderSide(color: Colors.redAccent),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
                       ),
-                      child: const Text(
-                        'Selesaikan Pengembalian',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    )
-                  : ElevatedButton(
-                      onPressed: () => _advanceStatus(context, 'Untuk Diulas'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: kDarkGreen,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                      ),
-                      child: const Text(
-                        'Pesanan Diterima',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
                       ),
                     ),
+                    child: const Text(
+                      'Kembalikan',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => _handleReviewAction(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: kDarkGreen,
+                      side: const BorderSide(color: kDarkGreen),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                    child: const Text(
+                      'Beri Ulasan',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  ElevatedButton(
+                    onPressed: () => _advanceStatus(context, 'Pesanan Selesai'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kDarkGreen,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                    child: const Text(
+                      'Selesaikan Pesanan',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else if (statusLower == 'untuk diulas') ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => _handleReviewAction(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: kDarkGreen,
+                      side: const BorderSide(color: kDarkGreen),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                    child: const Text(
+                      'Beri Ulasan',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  ElevatedButton(
+                    onPressed: () => _advanceStatus(context, 'Pesanan Selesai'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: kDarkGreen,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                    ),
+                    child: const Text(
+                      'Selesaikan Pesanan',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else if (statusLower == 'pengembalian') ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ElevatedButton(
+                onPressed: () => _advanceStatus(context, 'Pesanan Selesai'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kDarkGreen,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+                child: const Text(
+                  'Selesaikan Pengembalian',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
             ),
           ],
         ],

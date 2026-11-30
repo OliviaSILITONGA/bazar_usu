@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../constants.dart';
+import 'notification_page.dart';
 
 class SellerOrdersPage extends StatelessWidget {
   const SellerOrdersPage({super.key});
@@ -40,17 +41,175 @@ class SellerOrdersPage extends StatelessWidget {
     }
   }
 
+  String _extractBuyerId(Map<String, dynamic> data) {
+    final candidates = [
+      data['buyerId'],
+      data['userId'],
+      data['uid'],
+      data['customerId'],
+      data['pembeliId'],
+    ];
+    for (final c in candidates) {
+      final val = (c ?? '').toString().trim();
+      if (val.isNotEmpty) return val;
+    }
+    return '';
+  }
+
+  List<String> _extractItemNames(Map<String, dynamic> data) {
+    final rawItems = data['items'];
+    if (rawItems is List && rawItems.isNotEmpty) {
+      return rawItems
+          .map((e) {
+            if (e is Map) {
+              return (e['name'] ?? e['description'] ?? 'Produk')
+                  .toString()
+                  .trim();
+            }
+            return e.toString().trim();
+          })
+          .where((s) => s.isNotEmpty)
+          .toList();
+    }
+    final single = (data['produk'] ?? '').toString().trim();
+    return single.isNotEmpty ? [single] : const [];
+  }
+
+  Future<String?> _promptRejectReason(BuildContext context) async {
+    final reasonController = TextEditingController();
+    String? errorText;
+
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text(
+            'Alasan Menolak Pesanan',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: kDarkGreen,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Tuliskan alasan penolakan agar pembeli mengetahuinya:',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: kDarkGreen.withValues(alpha: 0.75),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonController,
+                maxLines: 3,
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText:
+                      'Contoh: Stok habis / sudah tutup / di luar jangkauan...',
+                  errorText: errorText,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.all(10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(
+                      color: kDarkGreen.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: kDarkGreen, width: 1.6),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, null),
+              child: Text(
+                'Batal',
+                style: TextStyle(color: kDarkGreen.withValues(alpha: 0.65)),
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final text = reasonController.text.trim();
+                if (text.isEmpty) {
+                  setDialogState(() {
+                    errorText = 'Alasan penolakan wajib diisi';
+                  });
+                  return;
+                }
+                Navigator.pop(dialogContext, text);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+              ),
+              child: const Text('Kirim & Tolak'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    reasonController.dispose();
+    return result;
+  }
+
   Future<void> _updateOrderStatus(
-    BuildContext context,
-    String docId,
-    String firestoreStatus,
-    String feedbackText,
-  ) async {
+    BuildContext context, {
+    required String docId,
+    required Map<String, dynamic> orderData,
+    required String firestoreStatus,
+    required String feedbackText,
+    String? rejectionReason,
+  }) async {
     try {
-      await FirebaseFirestore.instance.collection('orders').doc(docId).update({
+      final updatePayload = <String, dynamic>{
         'status': firestoreStatus,
         'updatedAt': FieldValue.serverTimestamp(),
-      });
+      };
+
+      if (firestoreStatus.toLowerCase() == 'ditolak') {
+        final cleanReason = (rejectionReason ?? '').trim();
+        updatePayload['rejectionReason'] = cleanReason;
+        updatePayload['alasanPenolakan'] = cleanReason;
+        updatePayload['cancelReason'] = cleanReason;
+      }
+
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .doc(docId)
+          .update(updatePayload);
+
+      final buyerId = _extractBuyerId(orderData);
+      if (buyerId.isNotEmpty) {
+        final storeName =
+            (orderData['namaToko'] ?? orderData['storeName'] ?? 'Danusan')
+                .toString();
+        final itemNames = _extractItemNames(orderData);
+
+        await NotificationService.instance.notifyOrderStatusChange(
+          buyerId: buyerId,
+          orderId: docId,
+          storeName: storeName,
+          newStatus: firestoreStatus,
+          itemNames: itemNames,
+          reason: rejectionReason,
+        );
+      }
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -159,6 +318,13 @@ class SellerOrdersPage extends StatelessWidget {
                 final rawStatus = (data['status'] ?? 'Pending').toString();
                 final statusLabel = _sellerStatusLabel(rawStatus);
                 final statusColor = _statusColor(statusLabel);
+                final reasonText =
+                    (data['rejectionReason'] ??
+                            data['alasanPenolakan'] ??
+                            data['cancelReason'] ??
+                            '')
+                        .toString()
+                        .trim();
 
                 final rawTotal = data['total'] ?? data['totalPrice'] ?? 0;
                 final total = rawTotal is int
@@ -232,6 +398,26 @@ class SellerOrdersPage extends StatelessWidget {
                           ),
                         ),
                       ],
+                      if (statusLabel == 'Ditolak' &&
+                          reasonText.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.redAccent.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            'Alasan ditolak: $reasonText',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: Colors.redAccent,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 6),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -261,12 +447,21 @@ class SellerOrdersPage extends StatelessWidget {
                           children: [
                             Expanded(
                               child: OutlinedButton(
-                                onPressed: () => _updateOrderStatus(
-                                  context,
-                                  doc.id,
-                                  'Ditolak',
-                                  'Pesanan ditolak',
-                                ),
+                                onPressed: () async {
+                                  final reason = await _promptRejectReason(
+                                    context,
+                                  );
+                                  if (reason != null && context.mounted) {
+                                    await _updateOrderStatus(
+                                      context,
+                                      docId: doc.id,
+                                      orderData: data,
+                                      firestoreStatus: 'Ditolak',
+                                      feedbackText: 'Pesanan ditolak',
+                                      rejectionReason: reason,
+                                    );
+                                  }
+                                },
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: Colors.red,
                                   side: const BorderSide(color: Colors.red),
@@ -282,9 +477,11 @@ class SellerOrdersPage extends StatelessWidget {
                               child: ElevatedButton(
                                 onPressed: () => _updateOrderStatus(
                                   context,
-                                  doc.id,
-                                  'Akan Diterima',
-                                  'Pesanan diterima & sedang diproses',
+                                  docId: doc.id,
+                                  orderData: data,
+                                  firestoreStatus: 'Akan Diterima',
+                                  feedbackText:
+                                      'Pesanan diterima & sedang diproses',
                                 ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: kDarkGreen,
@@ -306,9 +503,10 @@ class SellerOrdersPage extends StatelessWidget {
                           child: ElevatedButton(
                             onPressed: () => _updateOrderStatus(
                               context,
-                              doc.id,
-                              'Pesanan Selesai',
-                              'Pesanan ditandai selesai',
+                              docId: doc.id,
+                              orderData: data,
+                              firestoreStatus: 'Pesanan Selesai',
+                              feedbackText: 'Pesanan ditandai selesai',
                             ),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: kDarkGreen,
