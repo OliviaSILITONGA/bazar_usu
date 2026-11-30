@@ -22,6 +22,7 @@ class _FiturAIState extends State<FiturAI> {
   bool _isLoadingInitial = true;
   bool _usedGeminiApi = false;
 
+  List<BabuMoodSuggestion> _moodSuggestions = [];
   List<BabuProductItem> _initialRecommendations = [];
   List<BabuProductItem> _results = [];
   String _lastQuery = '';
@@ -30,15 +31,19 @@ class _FiturAIState extends State<FiturAI> {
   @override
   void initState() {
     super.initState();
-    _loadInitialRecommendations();
+    _loadInitialData();
   }
 
-  Future<void> _loadInitialRecommendations() async {
+  Future<void> _loadInitialData() async {
     try {
+      final moods = await BabuAiService.instance.getDynamicMoodSuggestions(
+        count: 3,
+      );
       final recs = await BabuAiService.instance
           .getPersonalizedInitialRecommendations();
       if (!mounted) return;
       setState(() {
+        _moodSuggestions = moods;
         _initialRecommendations = recs;
         _isLoadingInitial = false;
       });
@@ -86,9 +91,9 @@ class _FiturAIState extends State<FiturAI> {
     });
   }
 
-  void _selectMood(String moodQuery) {
-    _searchController.text = moodQuery;
-    _runSearch(moodQuery);
+  void _selectMood(BabuMoodSuggestion mood) {
+    _searchController.text = mood.label;
+    _runSearch(mood.query);
   }
 
   void _openProductDetail(BabuProductItem product) {
@@ -176,7 +181,7 @@ class _FiturAIState extends State<FiturAI> {
                 style: TextStyle(fontSize: 13, color: kDarkGreen),
               ),
               const SizedBox(height: 14),
-              _MoodChips(onSelected: _selectMood),
+              _MoodChips(moods: _moodSuggestions, onSelected: _selectMood),
               const SizedBox(height: 28),
 
               // ==================== AREA HASIL ====================
@@ -344,7 +349,7 @@ class _TitleSection extends StatelessWidget {
     return Column(
       children: [
         const Text(
-          'Tanya BABU\n(Bazar Assistant By USU)',
+          "Tanya BABU (Bazar Assistant By USU)",
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 20,
@@ -355,7 +360,8 @@ class _TitleSection extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         Text(
-          '✨ Mau jajan apa hari ini?\nKetik mood, selera, atau kriteria makananmu!',
+          '✨ Mau jajan apa hari ini?'
+          'Ketik mood, selera, atau kriteria makananmu!',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 13,
@@ -448,23 +454,21 @@ class _SearchButton extends StatelessWidget {
 
 // ==================== CHIP MOOD ====================
 class _MoodChips extends StatelessWidget {
-  final ValueChanged<String> onSelected;
-  const _MoodChips({required this.onSelected});
-
-  static const Map<String, String> _moods = {
-    'Pedas 🌶️': 'pedas',
-    'Manis kayak kamu ><': 'manis',
-    'Murah untuk anak kos 💰': 'murah anak kos',
-  };
+  final List<BabuMoodSuggestion> moods;
+  final ValueChanged<BabuMoodSuggestion> onSelected;
+  const _MoodChips({required this.moods, required this.onSelected});
 
   @override
   Widget build(BuildContext context) {
+    if (moods.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Wrap(
       alignment: WrapAlignment.center,
       spacing: 10,
       runSpacing: 10,
-      children: _moods.entries
-          .map((e) => _MoodChip(label: e.key, onTap: () => onSelected(e.value)))
+      children: moods
+          .map((m) => _MoodChip(label: m.label, onTap: () => onSelected(m)))
           .toList(),
     );
   }

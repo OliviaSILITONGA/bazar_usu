@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -84,6 +85,13 @@ class BabuProductItem {
   }
 }
 
+class BabuMoodSuggestion {
+  final String label;
+  final String query;
+
+  const BabuMoodSuggestion({required this.label, required this.query});
+}
+
 class BabuRecommendationResult {
   final String summary;
   final List<BabuProductItem> products;
@@ -102,8 +110,51 @@ class BabuAiService {
 
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  final Random _rng = Random();
 
   static const String _modelName = 'gemini-2.5-flash';
+
+  static const List<BabuMoodSuggestion> _moodPool = [
+    BabuMoodSuggestion(
+      label: 'Penghilang sedih 🍫',
+      query: 'sedih mood booster manis',
+    ),
+    BabuMoodSuggestion(label: 'Lagi bad mood 😔', query: 'bad mood penghibur'),
+    BabuMoodSuggestion(
+      label: 'Butuh penyemangat ✨',
+      query: 'semangat segar manis',
+    ),
+    BabuMoodSuggestion(
+      label: 'Stres kuliah / tugas 😮‍💨',
+      query: 'stres ngemil santai',
+    ),
+    BabuMoodSuggestion(
+      label: 'Ngantuk berat 😴',
+      query: 'ngantuk segar dingin',
+    ),
+    BabuMoodSuggestion(label: 'Pengen pedas nampol 🌶️', query: 'pedas'),
+    BabuMoodSuggestion(label: 'Manis kayak kamu ><', query: 'manis'),
+    BabuMoodSuggestion(
+      label: 'Murah untuk anak kos 💰',
+      query: 'murah anak kos',
+    ),
+    BabuMoodSuggestion(
+      label: 'Lagi galau / overthinking 🌧️',
+      query: 'galau comfort food',
+    ),
+    BabuMoodSuggestion(
+      label: 'Butuh yang seger-seger 🧊',
+      query: 'seger dingin minuman',
+    ),
+    BabuMoodSuggestion(
+      label: 'Biar happy lagi 😄',
+      query: 'happy camilan enak',
+    ),
+    BabuMoodSuggestion(
+      label: 'Laper tengah hari 🍽️',
+      query: 'mengenyangkan makanan',
+    ),
+  ];
 
   String? get _uid => _auth.currentUser?.uid;
 
@@ -111,7 +162,7 @@ class BabuAiService {
     return FirebaseAI.googleAI().generativeModel(
       model: _modelName,
       generationConfig: GenerationConfig(
-        temperature: 0.3,
+        temperature: 0.7,
         responseMimeType: 'application/json',
       ),
     );
@@ -157,21 +208,28 @@ class BabuAiService {
     if (RegExp(
       r'(pedas|geprek|seblak|sambal|balado|mercon|chili|mala|spicy|hot)',
     ).hasMatch(raw)) {
-      tags.addAll(['pedas', 'nampol']);
+      tags.addAll(['pedas', 'nampol', 'semangat', 'stres']);
     }
     if (RegExp(
-      r'(manis|coklat|cokelat|keju|susu|matcha|donat|kue|bolu|boba|gula|caramel|oreo|tiramisu)',
+      r'(manis|coklat|cokelat|keju|susu|matcha|donat|kue|bolu|boba|gula|caramel|oreo|tiramisu|cookies)',
     ).hasMatch(raw)) {
-      tags.add('manis');
+      tags.addAll([
+        'manis',
+        'sedih',
+        'bad mood',
+        'galau',
+        'mood booster',
+        'happy',
+      ]);
     }
     if (RegExp(
-      r'(gurih|asin|bakso|tahu|risol|dimsum|dinsum|mentai|ayam|sosis|kentang|goreng|mie|mi)',
+      r'(gurih|asin|bakso|tahu|risol|dimsum|dinsum|mentai|ayam|sosis|kentang|goreng|mie|mi|penyet|geprek)',
     ).hasMatch(raw)) {
-      tags.add('gurih');
+      tags.addAll(['gurih', 'mengenyangkan', 'comfort food', 'stres']);
     }
-    if (RegExp(r'(asam|segar|lemon|jeruk|mangga|korea|mentai|tomat|yakult)')
+    if (RegExp(r'(asam|segar|lemon|jeruk|mangga|korea|mentai|tomat|yakult|jus)')
         .hasMatch(raw)) {
-      tags.add('asam');
+      tags.addAll(['asam', 'segar', 'ngantuk', 'semangat']);
     }
 
     if (price > 0 && price <= 10000) {
@@ -182,13 +240,20 @@ class BabuAiService {
 
     if (RegExp(r'(korea|mentai|tteokbokki|corndog|kimbap|ramyeon|korean)')
         .hasMatch(raw)) {
-      tags.addAll(['korea', 'viral']);
+      tags.addAll(['korea', 'viral', 'happy']);
     }
     if (RegExp(r'(dingin|es|ice|segar)').hasMatch(raw)) {
-      tags.add('dingin');
+      tags.addAll(['dingin', 'segar', 'ngantuk']);
     }
 
     return tags.toList();
+  }
+
+  Future<List<BabuMoodSuggestion>> getDynamicMoodSuggestions({
+    int count = 3,
+  }) async {
+    final shuffled = List<BabuMoodSuggestion>.from(_moodPool)..shuffle(_rng);
+    return shuffled.take(count).toList();
   }
 
   Future<List<BabuProductItem>> fetchCatalogFromFirestore() async {
@@ -435,6 +500,8 @@ class BabuAiService {
       for (final tag in preferredTags) {
         if (p.tags.contains(tag)) score += 2.0;
       }
+      // Variasi acak kecil agar rekomendasi awal terasa segar tiap buka halaman
+      score += _rng.nextDouble() * 3.5;
       return p.copyWith(matchScore: score);
     }).toList()..sort((a, b) => b.matchScore.compareTo(a.matchScore));
 
@@ -461,7 +528,7 @@ class BabuAiService {
         catalog: catalog,
         prefContext: prefContext,
       );
-      if (aiResult != null) {
+      if (aiResult != null && aiResult.products.isNotEmpty) {
         await logInteraction(
           actionType: 'search',
           query: cleanQuery,
@@ -484,8 +551,25 @@ class BabuAiService {
     );
 
     final summary = fallbackResults.isEmpty
-        ? 'BABU belum menemukan menu bazar yang pas untuk "$cleanQuery".'
-        : 'BABU memilih ${fallbackResults.length} menu bazar paling cocok dengan "$cleanQuery" berdasarkan rasa, harga, dan lokasi aktif.';
+        ? 'BABU memilihkan menu bazar yang paling cocok untuk memperbaiki mood "$cleanQuery" kamu hari ini.'
+        : 'BABU memilih ${fallbackResults.length} menu bazar paling cocok dengan "$cleanQuery" berdasarkan rasa, mood, dan harga.';
+
+    if (fallbackResults.isEmpty) {
+      final moodBoosters = List<BabuProductItem>.from(catalog)..shuffle(_rng);
+      final picked = moodBoosters
+          .take(4)
+          .map(
+            (p) => p.copyWith(
+              aiReason: 'Cocok jadi mood booster saat lagi $cleanQuery',
+            ),
+          )
+          .toList();
+      return BabuRecommendationResult(
+        summary: summary,
+        products: picked,
+        usedGeminiApi: false,
+      );
+    }
 
     return BabuRecommendationResult(
       summary: summary,
@@ -515,16 +599,17 @@ class BabuAiService {
     final prompt =
         '''
 Kamu adalah BABU (Bazar Assistant By USU), asisten rekomendasi kuliner & bazar mahasiswa di Universitas Sumatera Utara (USU).
-Tugasmu: pilih dan urutkan produk dari KATALOG FIRESTORE di bawah ini yang paling sesuai dengan permintaan pembeli.
+Tugasmu: pilih dan urutkan produk dari KATALOG FIRESTORE di bawah ini yang paling sesuai dengan permintaan atau mood pembeli.
 
-Permintaan pembeli: "$query"
+Permintaan / mood pembeli: "$query"
 Riwayat preferensi pembeli: ${jsonEncode(prefContext)}
 Katalog produk bazar aktif: ${jsonEncode(catalogPayload)}
 
 Aturan:
 1. Hanya boleh memilih id produk yang ada di katalog di atas (jangan mengarang produk baru).
-2. Pertimbangkan kecocokan rasa (pedas, manis, gurih, asam), kategori, rentang harga (misal "murah anak kos" <= Rp 10.000 - Rp 15.000), status aktif bazar, lokasi/fakultas, dan riwayat preferensi pembeli.
-3. Balas HANYA dalam format JSON valid tanpa markdown ```json:
+2. Jika pembeli mengetikkan mood/emosi seperti "sedih", "bad mood", "galau", "stres", atau "ngantuk", pahami makanan/minuman yang menaikkan mood (misalnya camilan manis/cokelat/keju sebagai comfort food, minuman segar/dingin penghilang penat, atau makanan gurih/pedas penyemangat) dan jelaskan di reason kenapa makanan itu cocok menaikkan mood tersebut.
+3. Pertimbangkan juga kecocokan rasa (pedas, manis, gurih, asam), kategori, rentang harga ("murah anak kos"), status aktif bazar, lokasi/fakultas, dan variasi rekomendasi.
+4. Balas HANYA dalam format JSON valid tanpa markdown ```json:
 {
   "summary": "1 kalimat ringkas ramah khas anak kampus USU menjelaskan hasil rekomendasi",
   "recommendations": [
@@ -583,6 +668,11 @@ Aturan:
         .where((w) => w.length >= 2)
         .toList();
 
+    final isSadOrDownMood = RegExp(
+      r'(sedih|bad mood|badmood|galau|kecewa|capek|lelah|stres|stress|down|bete|murung)',
+    ).hasMatch(cleaned);
+    final isSleepyOrTired = RegExp(r'(ngantuk|kantuk|mengantuk|lemas|lesu)')
+        .hasMatch(cleaned);
     final wantsCheap = RegExp(r'(murah|hemat|kos|terjangkau|ekonomis)')
         .hasMatch(cleaned);
 
@@ -608,6 +698,25 @@ Aturan:
         }
       }
 
+      if (isSadOrDownMood) {
+        if (product.tags.contains('manis')) {
+          score += 4.5;
+          matchedReasons.add('Rasa manis bantu naikin mood');
+        }
+        if (product.tags.contains('gurih') || product.tags.contains('pedas')) {
+          score += 3.0;
+          matchedReasons.add('Comfort food penghibur mood');
+        }
+      }
+
+      if (isSleepyOrTired &&
+          (product.tags.contains('segar') ||
+              product.tags.contains('dingin') ||
+              product.tags.contains('minuman'))) {
+        score += 4.5;
+        matchedReasons.add('Segar & dingin bikin melek');
+      }
+
       if (wantsCheap && product.price > 0 && product.price <= 12000) {
         score += 4.5;
         matchedReasons.add('Ramah kantong anak kos');
@@ -622,6 +731,7 @@ Aturan:
         if (product.isStoreActive) {
           score += 1.5;
         }
+        score += _rng.nextDouble() * 1.5;
 
         final reasonText = matchedReasons.isNotEmpty
             ? matchedReasons.take(2).join(' • ')
