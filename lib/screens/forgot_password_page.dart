@@ -56,7 +56,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   bool _linkSent = false;
   bool _isLoading = false;
 
-  void _handleSend() async {
+  Future<void> _handleSend() async {
     final email = _emailController.text.trim();
     if (email.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -77,10 +77,40 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       return;
     }
 
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Konfirmasi Reset Password',
+          style: TextStyle(fontWeight: FontWeight.bold, color: kDarkGreen),
+        ),
+        content: Text(
+          'Tautan pengaturan ulang kata sandi akan dikirim ke:\n\n$email\n\nApakah kamu yakin ingin melanjutkan?',
+          style: const TextStyle(fontSize: 13.5, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: kDarkGreen,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Kirim'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
     setState(() => _isLoading = true);
 
     try {
-      // Mengirim email reset password via Firebase Auth
       await _authService.sendPasswordResetEmail(email);
 
       if (mounted) {

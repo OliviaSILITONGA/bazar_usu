@@ -388,11 +388,49 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
   bool _isLoading = false;
 
   @override
+  void initState() {
+    super.initState();
+    _newPasswordController.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   void dispose() {
     _oldPasswordController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
+  }
+
+  int _passwordStrengthScore(String password) {
+    if (password.isEmpty) return 0;
+    int score = 0;
+    if (password.length >= 6) score++;
+    if (password.length >= 8) score++;
+    if (RegExp(r'[A-Za-z]').hasMatch(password) &&
+        RegExp(r'[0-9]').hasMatch(password)) {
+      score++;
+    }
+    if (RegExp(r'[A-Z]').hasMatch(password) &&
+        RegExp(r'[^A-Za-z0-9]').hasMatch(password)) {
+      score++;
+    }
+    return score.clamp(0, 4);
+  }
+
+  (String label, Color color, double progress) _strengthMeta(int score) {
+    switch (score) {
+      case 0:
+      case 1:
+        return ('Lemah', Colors.redAccent, 0.25);
+      case 2:
+        return ('Cukup', Colors.orange, 0.5);
+      case 3:
+        return ('Kuat', Colors.blue, 0.75);
+      default:
+        return ('Sangat Kuat', kDarkGreen, 1.0);
+    }
   }
 
   InputDecoration _decoration(
@@ -423,6 +461,68 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
     );
   }
 
+  Widget _buildStrengthIndicator(String password) {
+    if (password.isEmpty) return const SizedBox.shrink();
+
+    final score = _passwordStrengthScore(password);
+    final (label, color, progress) = _strengthMeta(score);
+
+    final hasMinLen = password.length >= 8;
+    final hasLetterAndDigit =
+        RegExp(r'[A-Za-z]').hasMatch(password) &&
+        RegExp(r'[0-9]').hasMatch(password);
+    final hasUpperAndSymbol =
+        RegExp(r'[A-Z]').hasMatch(password) &&
+        RegExp(r'[^A-Za-z0-9]').hasMatch(password);
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Kekuatan Kata Sandi',
+                style: TextStyle(fontSize: 11, color: Colors.black54),
+              ),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 6,
+              backgroundColor: Colors.grey.shade200,
+              valueColor: AlwaysStoppedAnimation<Color>(color),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '• Minimal 8 karakter ${hasMinLen ? "✓" : ""}\n'
+            '• Kombinasi huruf & angka ${hasLetterAndDigit ? "✓" : ""}\n'
+            '• Huruf kapital & simbol (opsional, makin kuat) ${hasUpperAndSymbol ? "✓" : ""}',
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.35,
+              color: kDarkGreen.withValues(alpha: 0.75),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _submit() async {
     final oldPassword = _oldPasswordController.text;
     final newPassword = _newPasswordController.text;
@@ -432,42 +532,123 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
       _showError('Semua field wajib diisi!');
       return;
     }
-    if (newPassword.length < 6) {
-      _showError('Kata sandi baru minimal 6 karakter.');
+    if (newPassword.length < 8) {
+      _showError('Kata sandi baru minimal 8 karakter.');
+      return;
+    }
+    if (!RegExp(r'[A-Za-z]').hasMatch(newPassword) ||
+        !RegExp(r'[0-9]').hasMatch(newPassword)) {
+      _showError('Kata sandi baru harus mengandung huruf dan angka.');
       return;
     }
     if (newPassword != confirmPassword) {
       _showError('Konfirmasi kata sandi tidak cocok.');
       return;
     }
+    if (newPassword == oldPassword) {
+      _showError('Kata sandi baru tidak boleh sama dengan kata sandi lama.');
+      return;
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || user.email == null) {
+      _showError('Akun tidak valid atau belum masuk.');
+      return;
+    }
+
+    final (_, strengthColor, _) = _strengthMeta(
+      _passwordStrengthScore(newPassword),
+    );
+
+    // Konfirmasi ganda sebelum menyimpan perubahan kata sandi baru
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          'Konfirmasi Perubahan Kata Sandi',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: kDarkGreen,
+          ),
+        ),
+        content: RichText(
+          text: TextSpan(
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.4,
+              color: Colors.black87,
+            ),
+            children: [
+              const TextSpan(
+                text: 'Kamu akan mengganti kata sandi untuk akun:\n',
+              ),
+              TextSpan(
+                text: '${user.email}\n\n',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const TextSpan(text: 'Tingkat kekuatan sandi baru: '),
+              TextSpan(
+                text: _strengthMeta(_passwordStrengthScore(newPassword)).$1,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: strengthColor,
+                ),
+              ),
+              const TextSpan(
+                text: '\n\nPastikan kata sandi sudah sesuai dan tidak dibagikan ke siapa pun. Lanjutkan?',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: kDarkGreen,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Ubah Kata Sandi'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
 
     setState(() => _isLoading = true);
 
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null && user.email != null) {
-        final credential = EmailAuthProvider.credential(
-          email: user.email!,
-          password: oldPassword,
-        );
-        await user.reauthenticateWithCredential(credential);
-        await user.updatePassword(newPassword);
+      final credential = EmailAuthProvider.credential(
+        email: user.email!,
+        password: oldPassword,
+      );
+      await user.reauthenticateWithCredential(credential);
+      await user.updatePassword(newPassword);
 
-        if (!mounted) return;
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Kata sandi berhasil diperbarui.'),
-            backgroundColor: kDarkGreen,
-          ),
-        );
-      }
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Kata sandi berhasil diperbarui.'),
+          backgroundColor: kDarkGreen,
+        ),
+      );
     } on FirebaseAuthException catch (e) {
       String message = 'Terjadi kesalahan.';
-      if (e.code == 'wrong-password') {
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
         message = 'Kata sandi lama salah.';
+      } else if (e.code == 'weak-password') {
+        message = 'Kata sandi baru terlalu lemah.';
       } else if (e.code == 'requires-recent-login') {
         message = 'Sesi telah kedaluwarsa. Silakan login ulang.';
+      } else if (e.code == 'too-many-requests') {
+        message = 'Terlalu banyak percobaan. Coba lagi beberapa saat.';
       } else {
         message = e.message ?? message;
       }
@@ -540,11 +721,12 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
               controller: _newPasswordController,
               obscureText: _obscureNew,
               decoration: _decoration(
-                'Minimal 6 karakter',
+                'Minimal 8 karakter, huruf & angka',
                 obscure: _obscureNew,
                 onToggle: () => setState(() => _obscureNew = !_obscureNew),
               ),
             ),
+            _buildStrengthIndicator(_newPasswordController.text),
             const SizedBox(height: 14),
             Text(
               'Konfirmasi Kata Sandi Baru',
