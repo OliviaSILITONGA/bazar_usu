@@ -69,19 +69,28 @@ class _ReportsPageState extends State<ReportsPage>
         controller: _tabController,
         children: [
           // =================================================================
-          // TAB 1: RIWAYAT TRANSAKSI (Terhubung Real-time ke koleksi 'transactions')
+          // TAB 1: RIWAYAT TRANSAKSI (Membaca koleksi 'orders' + fallback field)
           // =================================================================
           Padding(
             padding: const EdgeInsets.all(16.0),
             child: StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
-                  .collection('transactions')
-                  .orderBy('createdAt', descending: true)
+                  .collection('orders')
                   .snapshots(),
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(
                     child: CircularProgressIndicator(color: kGreen),
+                  );
+                }
+
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Text(
+                      'Gagal memuat transaksi: ${snapshot.error}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.redAccent),
+                    ),
                   );
                 }
 
@@ -96,14 +105,65 @@ class _ReportsPageState extends State<ReportsPage>
                 return ListView.builder(
                   itemCount: docs.length,
                   itemBuilder: (context, index) {
-                    final data = docs[index].data() as Map<String, dynamic>;
-                    final trxId = data['id'] ?? data['trxId'] ?? 'TRX-XXXX';
-                    final pembeli = data['pembeli'] ?? data['buyerName'] ?? '-';
-                    final toko = data['toko'] ?? data['storeName'] ?? '-';
-                    final total = data['total'] ?? 'Rp 0';
-                    final metode = data['metode'] ?? 'Tunai';
-                    final status = data['status'] ?? 'Selesai';
-                    final isDone = status == 'Selesai';
+                    final doc = docs[index];
+                    final data = doc.data() as Map<String, dynamic>;
+
+                    final trxId =
+                        (data['trxId'] ??
+                                data['orderId'] ??
+                                data['id'] ??
+                                'TRX-${doc.id.substring(0, 6).toUpperCase()}')
+                            .toString();
+
+                    final pembeli =
+                        (data['pembeli'] ??
+                                data['buyerName'] ??
+                                data['userName'] ??
+                                data['namaPembeli'] ??
+                                'Pembeli')
+                            .toString();
+
+                    final toko =
+                        (data['toko'] ??
+                                data['storeName'] ??
+                                data['namaToko'] ??
+                                'Toko Bazar')
+                            .toString();
+
+                    final metode =
+                        (data['metode'] ??
+                                data['paymentMethod'] ??
+                                data['metodePembayaran'] ??
+                                'Pembayaran Bazar')
+                            .toString();
+
+                    final status = (data['status'] ?? 'Selesai').toString();
+
+                    final rawTotal =
+                        data['total'] ??
+                        data['totalPrice'] ??
+                        data['totalAmount'] ??
+                        data['grandTotal'] ??
+                        0;
+
+                    final numValue = rawTotal is num
+                        ? rawTotal.round()
+                        : int.tryParse(
+                                rawTotal.toString().replaceAll(
+                                  RegExp(r'[^0-9]'),
+                                  '',
+                                ),
+                              ) ??
+                              0;
+
+                    final formattedTotal =
+                        'Rp ${numValue.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')}';
+
+                    final statusLower = status.toLowerCase();
+                    final isRejected =
+                        statusLower.contains('tolak') ||
+                        statusLower.contains('batal') ||
+                        statusLower.contains('gagal');
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -116,26 +176,33 @@ class _ReportsPageState extends State<ReportsPage>
                           vertical: 8,
                         ),
                         leading: CircleAvatar(
-                          backgroundColor: isDone
-                              ? Colors.green.shade100
-                              : Colors.red.shade100,
+                          backgroundColor: isRejected
+                              ? Colors.red.shade100
+                              : Colors.green.shade100,
                           child: Icon(
-                            isDone ? Icons.receipt_long : Icons.cancel_outlined,
-                            color: isDone ? Colors.green : Colors.red,
+                            isRejected
+                                ? Icons.cancel_outlined
+                                : Icons.receipt_long,
+                            color: isRejected ? Colors.red : Colors.green,
                           ),
                         ),
                         title: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              trxId.toString(),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
+                            Expanded(
+                              child: Text(
+                                trxId,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
-                              total.toString(),
+                              formattedTotal,
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: kGreen,

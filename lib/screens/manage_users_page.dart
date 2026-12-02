@@ -246,9 +246,16 @@ class _ManageUsersPageState extends State<ManageUsersPage> {
                     final nama = data['nama'] ?? 'Tanpa Nama';
                     final email = data['email'] ?? 'Email tidak tersedia';
                     final role = data['role'] ?? 'buyer';
-                    final fakultas =
-                        data['fakultas'] ?? 'Universitas Sumatera Utara';
                     final isActive = data['isActive'] ?? true;
+
+                    // Ambil alamat yang sudah diisi di profil; jika kosong, biarkan kosong
+                    final rawAddress =
+                        (data['alamat'] ??
+                                data['address'] ??
+                                data['fakultas'] ??
+                                '')
+                            .toString()
+                            .trim();
 
                     String displayRole = 'Pembeli';
                     if (role == 'admin') {
@@ -272,9 +279,9 @@ class _ManageUsersPageState extends State<ManageUsersPage> {
                               ? kGreen.withValues(alpha: 0.1)
                               : Colors.grey.shade200,
                           child: Icon(
-                            displayRole == 'Admin'
+                            role == 'admin'
                                 ? Icons.admin_panel_settings
-                                : displayRole == 'Penjual'
+                                : (role == 'seller' || role == 'penjual')
                                 ? Icons.store
                                 : Icons.person,
                             color: isActive ? kGreen : Colors.grey,
@@ -304,28 +311,18 @@ class _ManageUsersPageState extends State<ManageUsersPage> {
                           children: [
                             const SizedBox(height: 4),
                             Text(email, style: const TextStyle(fontSize: 12)),
-                            const SizedBox(height: 2),
-                            Row(
-                              children: [
-                                Text(
-                                  'Fakultas: $fakultas',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.grey,
-                                  ),
+                            if (rawAddress.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Alamat: $rawAddress',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.grey,
                                 ),
-                                const SizedBox(width: 8),
-                                // Menampilkan teks peran kecil di bawah agar tetap terlihat perannya
-                                Text(
-                                  '• Peran: $displayRole',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
-                                    color: Colors.blueGrey,
-                                  ),
-                                ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ],
                         ),
                         trailing: PopupMenuButton<String>(

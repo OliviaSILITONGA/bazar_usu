@@ -54,6 +54,59 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
     }
   }
 
+  Future<bool> _confirmMediaAccess(ImageSource source) async {
+    final isGallery = source == ImageSource.gallery;
+    final title = isGallery
+        ? 'Konfirmasi Akses Galeri'
+        : 'Konfirmasi Akses Kamera';
+    final description = isGallery
+        ? kIsWeb
+              ? 'Bazar USU memerlukan akses untuk memilih file foto KTM dari perangkat Anda guna verifikasi status mahasiswa USU. Lanjutkan?'
+              : 'Bazar USU memerlukan izin mengakses galeri untuk memilih foto KTM Anda guna keperluan verifikasi mahasiswa USU. Apakah Anda mengizinkan?'
+        : 'Bazar USU memerlukan izin mengakses kamera untuk memotret foto KTM Anda guna keperluan verifikasi mahasiswa USU. Apakah Anda mengizinkan?';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: kDarkGreen,
+          ),
+        ),
+        content: Text(
+          description,
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Tolak'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: kDarkGreen,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Izinkan & Lanjutkan'),
+          ),
+        ],
+      ),
+    );
+
+    return confirmed == true;
+  }
+
+  Future<void> _requestAndPickImage(ImageSource source) async {
+    final allowed = await _confirmMediaAccess(source);
+    if (!allowed || !mounted) return;
+    await _pickImage(source);
+  }
+
   void _showImagePickerOptions() {
     showModalBottomSheet(
       context: context,
@@ -74,14 +127,15 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
                 ),
                 // Jika di Web, kamera mungkin tidak tersedia langsung, tapi tetap kita sediakan
                 if (!kIsWeb)
-                  ListTile(
-                    leading: const Icon(Icons.camera_alt, color: kDarkGreen),
-                    title: const Text('Ambil lewat Kamera'),
-                    onTap: () {
-                      Navigator.pop(context);
-                      _pickImage(ImageSource.camera);
-                    },
-                  ),
+                  if (!kIsWeb)
+                    ListTile(
+                      leading: const Icon(Icons.camera_alt, color: kDarkGreen),
+                      title: const Text('Ambil lewat Kamera'),
+                      onTap: () {
+                        Navigator.pop(context);
+                        _requestAndPickImage(ImageSource.camera);
+                      },
+                    ),
                 ListTile(
                   leading: const Icon(Icons.photo_library, color: kDarkGreen),
                   title: Text(
@@ -89,7 +143,7 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
                   ),
                   onTap: () {
                     Navigator.pop(context);
-                    _pickImage(ImageSource.gallery);
+                    _requestAndPickImage(ImageSource.gallery);
                   },
                 ),
               ],

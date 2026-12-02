@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../constants.dart';
 
-enum NotifType { delivery, promo, points }
+enum NotifType { delivery, promo, points, security }
 
 class NotifData {
   final String? id;
@@ -33,6 +33,8 @@ class NotifData {
         return NotifType.promo;
       case 'points':
         return NotifType.points;
+      case 'security':
+        return NotifType.security;
       case 'delivery':
       default:
         return NotifType.delivery;
@@ -98,6 +100,62 @@ class NotificationService {
       'isRead': false,
       'createdAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  /// Notifikasi in-app + antrean email keamanan saat kata sandi diubah
+  Future<void> notifyPasswordChanged({
+    required String userId,
+    required String email,
+  }) async {
+    final cleanUid = userId.trim();
+    final cleanEmail = email.trim();
+    if (cleanUid.isEmpty) return;
+
+    final now = DateTime.now();
+    final formattedTime =
+        '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year} '
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')} WIB';
+
+    const title = 'Kata Sandi Berhasil Diubah';
+    final inAppMessage =
+        'Kata sandi akun Bazar USU kamu baru saja diperbarui pada $formattedTime. '
+        'Jika ini bukan kamu, segera lakukan reset kata sandi untuk mengamankan akun.';
+
+    // 1. Simpan notifikasi dalam aplikasi (muncul di NotificationPage)
+    await createNotification(
+      userId: cleanUid,
+      title: title,
+      message: inAppMessage,
+      type: NotifType.security,
+      status: 'password_changed',
+    );
+
+    // 2. Simpan antrean email keamanan (diproses oleh Firebase Trigger Email Extension / Cloud Function)
+    if (cleanEmail.isNotEmpty) {
+      await _db.collection('mail').add({
+        'to': [cleanEmail],
+        'userId': cleanUid,
+        'type': 'password_changed',
+        'message': {
+          'subject': '[Bazar USU] Peringatan Keamanan: Kata Sandi Diubah',
+          'text':
+              'Halo,\n\n'
+              'Kata sandi untuk akun Bazar USU ($cleanEmail) telah berhasil diubah pada $formattedTime.\n\n'
+              'Jika kamu yang melakukan perubahan ini, kamu bisa mengabaikan email ini.\n'
+              'Jika kamu tidak merasa mengubah kata sandi, segera gunakan fitur "Lupa Password" di halaman login untuk mengamankan akunmu.\n\n'
+              'Salam,\nTim Keamanan Bazar USU',
+          'html':
+              '<div style="font-family:sans-serif;line-height:1.6;color:#1b4332;">'
+              '<h3>Peringatan Keamanan Akun Bazar USU</h3>'
+              '<p>Kata sandi untuk akun <strong>$cleanEmail</strong> telah berhasil diubah pada <strong>$formattedTime</strong>.</p>'
+              '<p>Jika kamu yang melakukan perubahan ini, silakan abaikan email ini.</p>'
+              '<p style="color:#b00020;"><strong>Bukan kamu?</strong> Segera gunakan fitur <em>Lupa Password</em> pada aplikasi Bazar USU untuk mengamankan akunmu.</p>'
+              '<p>Salam,<br/>Tim Keamanan Bazar USU</p>'
+              '</div>',
+        },
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
   }
 
   Future<void> notifyOrderStatusChange({
@@ -379,6 +437,8 @@ class _NotifCard extends StatelessWidget {
         return Icons.sell_outlined;
       case NotifType.points:
         return Icons.stars_outlined;
+      case NotifType.security:
+        return Icons.security_outlined;
     }
   }
 

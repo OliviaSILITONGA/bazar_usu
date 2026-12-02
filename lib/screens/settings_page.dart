@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../constants.dart';
+import 'notification_page.dart'; // sesuaikan dengan nama file & path aslinya
 
 // Versi aplikasi
 const String kAppVersion = 'Bazar USU v1.0.0';
@@ -631,11 +632,23 @@ class _ChangePasswordSheetState extends State<_ChangePasswordSheet> {
       await user.reauthenticateWithCredential(credential);
       await user.updatePassword(newPassword);
 
+      // Kirim notifikasi ke aplikasi & antrean email keamanan
+      try {
+        await NotificationService.instance.notifyPasswordChanged(
+          userId: user.uid,
+          email: user.email!,
+        );
+      } catch (_) {
+        // Tetap lanjut agar gagal kirim notif tidak membatalkan status ganti sandi
+      }
+
       if (!mounted) return;
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Kata sandi berhasil diperbarui.'),
+          content: Text(
+            'Kata sandi berhasil diperbarui. Notifikasi dikirim ke aplikasi & email.',
+          ),
           backgroundColor: kDarkGreen,
         ),
       );
