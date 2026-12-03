@@ -189,14 +189,6 @@ class _HomePageUserState extends State<HomePageUser> {
                           _FavoriteBanner(products: topFavoriteProducts),
                           const SizedBox(height: 24),
                         ],
-                        const _SectionTitle(title: 'Produk Favorite'),
-                        const SizedBox(height: 12),
-                        topFavoriteProducts.isEmpty
-                            ? const _EmptyBackendState(
-                                message: 'Belum ada produk di database',
-                              )
-                            : _TopFavoriteStrip(products: topFavoriteProducts),
-                        const SizedBox(height: 24),
                         const _SectionTitle(title: 'Semua Produk'),
                         const SizedBox(height: 12),
                         allProducts.isEmpty
@@ -328,10 +320,10 @@ class _CategoryRow extends StatelessWidget {
   });
 
   static const List<_CategoryData> _categories = [
-    _CategoryData(icon: Icons.set_meal_outlined, label: 'Makanan'),
-    _CategoryData(icon: Icons.local_drink_outlined, label: 'Minuman'),
-    _CategoryData(icon: Icons.cookie_outlined, label: 'Jajanan'),
-    _CategoryData(icon: Icons.inventory_2_outlined, label: 'Lainnya'),
+    _CategoryData(assetPath: 'assets/products/2.png', label: 'Makanan'),
+    _CategoryData(assetPath: 'assets/products/3.png', label: 'Minuman'),
+    _CategoryData(assetPath: 'assets/products/4.png', label: 'Jajanan'),
+    _CategoryData(assetPath: 'assets/products/5.png', label: 'Lainnya'),
   ];
 
   @override
@@ -355,9 +347,9 @@ class _CategoryRow extends StatelessWidget {
 }
 
 class _CategoryData {
-  final IconData icon;
+  final String assetPath;
   final String label;
-  const _CategoryData({required this.icon, required this.label});
+  const _CategoryData({required this.assetPath, required this.label});
 }
 
 class _CategoryItem extends StatelessWidget {
@@ -380,17 +372,25 @@ class _CategoryItem extends StatelessWidget {
           Container(
             width: 60,
             height: 60,
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: isSelected ? kDarkGreen : kLightGreen,
+              color: kLightGreen,
               border: Border.all(
-                color: kDarkGreen.withValues(alpha: isSelected ? 1 : 0.3),
+                color: isSelected
+                    ? kDarkGreen
+                    : kDarkGreen.withValues(alpha: 0.3),
+                width: isSelected ? 2 : 1,
               ),
             ),
-            child: Icon(
-              data.icon,
-              color: isSelected ? Colors.white : kDarkGreen,
-              size: 26,
+            child: Image.asset(
+              data.assetPath,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => Icon(
+                Icons.image_outlined,
+                color: kDarkGreen.withValues(alpha: 0.5),
+                size: 26,
+              ),
             ),
           ),
           const SizedBox(height: 6),
@@ -659,214 +659,6 @@ class ProductData {
     this.reviewCount = 0,
     this.reviews = const [],
   });
-}
-
-// ==================== 2 PRODUK FAVORITE (BERDASARKAN RATING) ====================
-/// Dua kartu berdampingan sesuai desain: foto di atas, lalu nama,
-/// harga + toko di kiri, dan tombol "+" di kanan.
-class _TopFavoriteStrip extends StatelessWidget {
-  final List<ProductData> products;
-  const _TopFavoriteStrip({required this.products});
-
-  @override
-  Widget build(BuildContext context) {
-    final items = products.take(2).toList();
-
-    // Selalu 2 kolom supaya lebar kartu tetap sama walau produknya baru 1.
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: _FavoriteCard(data: items[0])),
-          const SizedBox(width: 14),
-          Expanded(
-            child: items.length > 1
-                ? _FavoriteCard(data: items[1])
-                : const SizedBox.shrink(),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FavoriteCard extends StatelessWidget {
-  final ProductData data;
-  const _FavoriteCard({required this.data});
-
-  Widget _imagePlaceholder() {
-    return Container(
-      width: double.infinity,
-      alignment: Alignment.center,
-      color: kLightGreen,
-      child: Icon(
-        Icons.image_outlined,
-        color: kDarkGreen.withValues(alpha: 0.4),
-        size: 32,
-      ),
-    );
-  }
-
-  Widget _buildImage(String imageSource) {
-    if (imageSource.isEmpty) return _imagePlaceholder();
-
-    if (imageSource.startsWith('http://') ||
-        imageSource.startsWith('https://')) {
-      return Image.network(
-        imageSource,
-        width: double.infinity,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _imagePlaceholder(),
-      );
-    }
-
-    try {
-      final cleanBase64 = imageSource.contains(',')
-          ? imageSource.split(',').last
-          : imageSource;
-      return Image.memory(
-        base64Decode(cleanBase64),
-        width: double.infinity,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _imagePlaceholder(),
-      );
-    } catch (_) {
-      return _imagePlaceholder();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ProductDetailPage(
-              name: data.name,
-              storeName: data.seller,
-              originalPrice: data.priceInt,
-              discountPrice: data.priceInt,
-              rating: data.rating,
-              reviewCount: data.reviewCount,
-              prepTime: '15-20 min',
-              kcal: 250,
-              description: data.description,
-              image: data.image,
-              reviews: data.reviews,
-            ),
-          ),
-        );
-      },
-      child: Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: kDarkGreen.withValues(alpha: 0.15)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.06),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Foto (dengan sudut membulat di dalam kartu)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: AspectRatio(
-                aspectRatio: 1.6,
-                child: _buildImage(data.image),
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Nama produk
-                  Text(
-                    data.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, color: kDarkGreen),
-                  ),
-                  const SizedBox(height: 4),
-
-                  // Harga + toko (kiri) dan tombol "+" (kanan)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              data.price,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                color: kDarkGreen,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            GestureDetector(
-                              onTap: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        StoreDetailPage(storeName: data.seller),
-                                  ),
-                                );
-                              },
-                              child: Text(
-                                data.seller,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: kDarkGreen.withValues(alpha: 0.8),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: kDarkGreen.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(
-                          Icons.add,
-                          size: 20,
-                          color: kDarkGreen,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 // ==================== GRID PRODUK ====================
