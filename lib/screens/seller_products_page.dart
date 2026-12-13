@@ -76,6 +76,38 @@ class SellerProductsPage extends StatelessWidget {
     );
   }
 
+  int _parseStock(Map<String, dynamic> data) {
+    final raw = data['stock'] ?? data['stok'] ?? 0;
+    if (raw is int) return raw < 0 ? 0 : raw;
+    final parsed = int.tryParse(raw.toString()) ?? 0;
+    return parsed < 0 ? 0 : parsed;
+  }
+
+  Future<void> _updateStock(
+    BuildContext context,
+    String docId,
+    int currentStock,
+    int delta,
+  ) async {
+    final nextStock = currentStock + delta;
+    if (nextStock < 0) return;
+
+    try {
+      await FirebaseFirestore.instance.collection('products').doc(docId).update(
+        {'stock': nextStock},
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal memperbarui stok: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
+  }
+
   String _formatPrice(int price) {
     return price.toString().replaceAllMapped(
       RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
@@ -95,6 +127,7 @@ class SellerProductsPage extends StatelessWidget {
       id: doc.id,
       name: (data['name'] ?? data['nama'] ?? 'Produk').toString(),
       price: price,
+      stock: _parseStock(data),
       description: (data['description'] ?? data['deskripsi'] ?? '').toString(),
       imagePath:
           (data['imageBase64'] ?? data['imageUrl'] ?? data['imagePath'] ?? '')
@@ -166,6 +199,8 @@ class SellerProductsPage extends StatelessWidget {
                 final doc = myDocs[index];
                 final data = doc.data() as Map<String, dynamic>? ?? {};
                 final product = _mapDocToSellerProduct(doc);
+                final stock = product.stock;
+                final isOutOfStock = stock <= 0;
                 final imageSource =
                     (data['imageBase64'] ??
                             data['imageUrl'] ??
@@ -180,12 +215,17 @@ class SellerProductsPage extends StatelessWidget {
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
-                      color: kDarkGreen.withValues(alpha: 0.12),
+                      color: isOutOfStock
+                          ? Colors.redAccent.withValues(alpha: 0.35)
+                          : kDarkGreen.withValues(alpha: 0.12),
                     ),
                   ),
                   child: Row(
                     children: [
-                      _ProductThumb(imageSource: imageSource),
+                      _ProductThumb(
+                        imageSource: imageSource,
+                        isOutOfStock: isOutOfStock,
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -207,6 +247,65 @@ class SellerProductsPage extends StatelessWidget {
                                 fontWeight: FontWeight.bold,
                                 color: kDarkGreen,
                               ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isOutOfStock
+                                        ? Colors.redAccent.withValues(
+                                            alpha: 0.12,
+                                          )
+                                        : kLightGreen,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    isOutOfStock
+                                        ? 'Stok Habis'
+                                        : 'Stok: $stock',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: isOutOfStock
+                                          ? Colors.redAccent
+                                          : kDarkGreen,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                InkWell(
+                                  onTap: isOutOfStock
+                                      ? null
+                                      : () => _updateStock(
+                                          context,
+                                          doc.id,
+                                          stock,
+                                          -1,
+                                        ),
+                                  child: Icon(
+                                    Icons.remove_circle_outline,
+                                    size: 18,
+                                    color: isOutOfStock
+                                        ? Colors.grey
+                                        : kDarkGreen.withValues(alpha: 0.8),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                InkWell(
+                                  onTap: () =>
+                                      _updateStock(context, doc.id, stock, 1),
+                                  child: Icon(
+                                    Icons.add_circle_outline,
+                                    size: 18,
+                                    color: kDarkGreen.withValues(alpha: 0.8),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -246,10 +345,37 @@ class SellerProductsPage extends StatelessWidget {
   }
 }
 
+// ==================== HELPER PERINGATAN STOK HABIS (PEMBELI) ====================
+void showOutOfStockDialog(BuildContext context, String productName) {
+  showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text(
+        'Stok Habis',
+        style: TextStyle(fontWeight: FontWeight.bold, color: Colors.redAccent),
+      ),
+      content: Text(
+        'Maaf, stok "$productName" sudah habis. Silakan pilih produk atau danus lain.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text(
+            'Mengerti',
+            style: TextStyle(color: kDarkGreen, fontWeight: FontWeight.bold),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 // ==================== THUMBNAIL FOTO PRODUK ====================
 class _ProductThumb extends StatelessWidget {
   final String imageSource;
-  const _ProductThumb({required this.imageSource});
+  final bool isOutOfStock;
+  const _ProductThumb({required this.imageSource, this.isOutOfStock = false});
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +387,26 @@ class _ProductThumb extends StatelessWidget {
         color: kLightGreen,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: _buildImage(),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _buildImage(),
+          if (isOutOfStock)
+            Container(
+              color: Colors.black45,
+              alignment: Alignment.center,
+              child: const Text(
+                'HABIS',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

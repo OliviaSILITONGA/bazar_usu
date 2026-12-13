@@ -25,6 +25,7 @@ class SellerProduct {
   final String id;
   String name;
   int price;
+  int stock;
   String description;
   String? imagePath;
 
@@ -32,6 +33,7 @@ class SellerProduct {
     required this.id,
     required this.name,
     required this.price,
+    this.stock = 0,
     this.description = '',
     this.imagePath,
   });
@@ -82,8 +84,7 @@ class SellerAccountState {
         namaToko: 'Merchandise USU Unik',
         kategori: 'Aksesoris & Souvenir',
         nomorHp: '085311223344',
-        alasan:
-            'Kreativitas usaha mandiri berupa stiker dan gantungan kunci kampus.',
+        alasan: 'Kreativitas usaha mandiri berupa stiker dan gantungan kunci kampus.',
       ),
     ];
 
@@ -167,6 +168,7 @@ class SellerAccountState {
   void addProduct({
     required String name,
     required int price,
+    int stock = 0,
     String description = '',
     String? imagePath,
   }) {
@@ -174,6 +176,7 @@ class SellerAccountState {
       id: _nextId(),
       name: name,
       price: price,
+      stock: stock,
       description: description,
       imagePath: imagePath,
     );

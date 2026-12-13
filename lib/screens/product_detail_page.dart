@@ -19,10 +19,12 @@ class ReviewData {
 typedef ProductReviewList = List<ReviewData>;
 
 class ProductDetailPage extends StatefulWidget {
+  final String? productId;
   final String name;
   final String storeName;
   final int originalPrice;
   final int discountPrice;
+  final int initialStock;
   final double rating;
   final int reviewCount;
   final String prepTime;
@@ -33,10 +35,12 @@ class ProductDetailPage extends StatefulWidget {
 
   const ProductDetailPage({
     super.key,
+    this.productId,
     required this.name,
     required this.storeName,
     required this.originalPrice,
     required this.discountPrice,
+    this.initialStock = 1,
     required this.rating,
     required this.reviewCount,
     required this.prepTime,
@@ -52,6 +56,55 @@ class ProductDetailPage extends StatefulWidget {
 
 class _ProductDetailPageState extends State<ProductDetailPage> {
   int _quantity = 1;
+
+  int _parseStock(dynamic raw) {
+    if (raw == null) return 0;
+    if (raw is int) return raw < 0 ? 0 : raw;
+    final parsed = int.tryParse(raw.toString()) ?? 0;
+    return parsed < 0 ? 0 : parsed;
+  }
+
+  Stream<int> _productStockStream() {
+    if (widget.productId != null && widget.productId!.trim().isNotEmpty) {
+      return FirebaseFirestore.instance
+          .collection('products')
+          .doc(widget.productId!.trim())
+          .snapshots()
+          .map((doc) {
+            if (!doc.exists) return widget.initialStock;
+            final data = doc.data() ?? {};
+            return _parseStock(
+              data['stock'] ?? data['stok'] ?? widget.initialStock,
+            );
+          });
+    }
+
+    final targetProduct = widget.name.trim().toLowerCase();
+    final targetStore = widget.storeName.trim().toLowerCase();
+
+    return FirebaseFirestore.instance.collection('products').snapshots().map((
+      snapshot,
+    ) {
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final pName = (data['name'] ?? data['nama'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+        final sName =
+            (data['storeName'] ?? data['tenantName'] ?? data['namaToko'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase();
+
+        if (pName == targetProduct &&
+            (targetStore.isEmpty || sName == targetStore)) {
+          return _parseStock(data['stock'] ?? data['stok'] ?? 0);
+        }
+      }
+      return widget.initialStock;
+    });
+  }
 
   Stream<ProductReviewList> _productReviewsStream() {
     final targetProduct = widget.name.trim().toLowerCase();
@@ -125,7 +178,40 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     );
   }
 
-  void _addToCart() {
+  void _showOutOfStockAlert() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Stok Habis',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            color: Colors.redAccent,
+          ),
+        ),
+        content: Text(
+          'Maaf, stok "${widget.name}" sudah habis. Silakan pilih produk atau danus lainnya.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text(
+              'Mengerti',
+              style: TextStyle(color: kDarkGreen, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _addToCart(int currentStock) {
+    if (currentStock <= 0 || _quantity > currentStock) {
+      _showOutOfStockAlert();
+      return;
+    }
+
     CartState.instance.addItem(
       storeName: widget.storeName,
       description: widget.name,
@@ -149,7 +235,12 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     );
   }
 
-  void _buyNow() {
+  void _buyNow(int currentStock) {
+    if (currentStock <= 0 || _quantity > currentStock) {
+      _showOutOfStockAlert();
+      return;
+    }
+
     final item = CartItem(
       storeName: widget.storeName,
       description: widget.name,
@@ -177,195 +268,283 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kBg,
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _ProductPhoto(
-              image: widget.image,
-              onClose: () => Navigator.pop(context),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-              child: StreamBuilder<ProductReviewList>(
-                stream: _productReviewsStream(),
-                builder: (context, snapshot) {
-                  final reviews = snapshot.data ?? const <ReviewData>[];
-                  final displayReviewCount = reviews.length;
-                  final displayRating = reviews.isNotEmpty
-                      ? reviews.fold<int>(0, (acc, r) => acc + r.stars) /
-                            reviews.length
-                      : widget.rating;
+    return StreamBuilder<int>(
+      stream: _productStockStream(),
+      initialData: widget.initialStock < 0 ? 0 : widget.initialStock,
+      builder: (context, stockSnapshot) {
+        final availableStock = stockSnapshot.data ?? 0;
+        final isOutOfStock = availableStock <= 0;
+        final effectiveQuantity = isOutOfStock
+            ? 1
+            : (_quantity > availableStock ? availableStock : _quantity);
 
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _RatingRow(
-                        rating: displayRating,
-                        reviewCount: displayReviewCount,
-                        prepTime: widget.prepTime,
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
+        return Scaffold(
+          backgroundColor: kBg,
+          body: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ProductPhoto(
+                  image: widget.image,
+                  isOutOfStock: isOutOfStock,
+                  onClose: () => Navigator.pop(context),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                  child: StreamBuilder<ProductReviewList>(
+                    stream: _productReviewsStream(),
+                    builder: (context, snapshot) {
+                      final reviews = snapshot.data ?? const <ReviewData>[];
+                      final displayReviewCount = reviews.length;
+                      final displayRating = reviews.isNotEmpty
+                          ? reviews.fold<int>(0, (acc, r) => acc + r.stars) /
+                                reviews.length
+                          : widget.rating;
+
+                      return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  widget.name,
-                                  style: const TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.black87,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  widget.storeName,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    color: kDarkGreen,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
+                          _RatingRow(
+                            rating: displayRating,
+                            reviewCount: displayReviewCount,
+                            prepTime: widget.prepTime,
                           ),
-                          const SizedBox(width: 12),
-                          ValueListenableBuilder<FavProductList>(
-                            valueListenable:
-                                FavoriteProductsState.instance.products,
-                            builder: (context, favProducts, _) {
-                              final isFavorited = favProducts.any(
-                                (p) =>
-                                    p.storeName == widget.storeName &&
-                                    p.description == widget.name,
-                              );
-                              return GestureDetector(
-                                onTap: () => _toggleFavorite(isFavorited),
-                                child: Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.redAccent.withValues(
-                                        alpha: 0.5,
+                          const SizedBox(height: 10),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      widget.name,
+                                      style: const TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.bold,
+                                        color: Colors.black87,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      widget.storeName,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        color: kDarkGreen,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              ValueListenableBuilder<FavProductList>(
+                                valueListenable:
+                                    FavoriteProductsState.instance.products,
+                                builder: (context, favProducts, _) {
+                                  final isFavorited = favProducts.any(
+                                    (p) =>
+                                        p.storeName == widget.storeName &&
+                                        p.description == widget.name,
+                                  );
+                                  return GestureDetector(
+                                    onTap: () => _toggleFavorite(isFavorited),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: Colors.redAccent.withValues(
+                                            alpha: 0.5,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        isFavorited
+                                            ? Icons.favorite
+                                            : Icons.favorite_border,
+                                        color: Colors.redAccent,
+                                        size: 22,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              _PriceRow(
+                                originalPrice: widget.originalPrice,
+                                discountPrice: widget.discountPrice,
+                                formatPrice: _formatPrice,
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isOutOfStock
+                                      ? Colors.redAccent.withValues(alpha: 0.12)
+                                      : kLightGreen,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  isOutOfStock
+                                      ? 'Stok Habis'
+                                      : 'Stok: $availableStock',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: isOutOfStock
+                                        ? Colors.redAccent
+                                        : kDarkGreen,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (isOutOfStock) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.redAccent.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: Colors.redAccent.withValues(
+                                    alpha: 0.3,
+                                  ),
+                                ),
+                              ),
+                              child: const Row(
+                                children: [
+                                  Icon(
+                                    Icons.info_outline,
+                                    color: Colors.redAccent,
+                                    size: 18,
+                                  ),
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Stok produk/danus ini sedang habis. Kamu tetap bisa chat penjual atau cek menu lain.',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: Colors.redAccent,
+                                        fontWeight: FontWeight.w500,
                                       ),
                                     ),
                                   ),
-                                  child: Icon(
-                                    isFavorited
-                                        ? Icons.favorite
-                                        : Icons.favorite_border,
-                                    color: Colors.redAccent,
-                                    size: 22,
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          Text(
+                            widget.description,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: Colors.black54,
+                              height: 1.5,
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          _ChatButton(onTap: _openChatWithSeller),
+                          const SizedBox(height: 24),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'Ulasan Produk',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.black87,
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: _openAllBuyerReviewsPage,
+                                child: const Text(
+                                  'Lihat Semua',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: kDarkGreen,
+                                    decoration: TextDecoration.underline,
                                   ),
                                 ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      _PriceRow(
-                        originalPrice: widget.originalPrice,
-                        discountPrice: widget.discountPrice,
-                        formatPrice: _formatPrice,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        widget.description,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: Colors.black54,
-                          height: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      _ChatButton(onTap: _openChatWithSeller),
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Ulasan Produk',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.black87,
-                            ),
-                          ),
-                          GestureDetector(
-                            onTap: _openAllBuyerReviewsPage,
-                            child: const Text(
-                              'Lihat Semua',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: kDarkGreen,
-                                decoration: TextDecoration.underline,
                               ),
-                            ),
+                            ],
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      if (reviews.isEmpty)
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF0F0F0),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Text(
-                            'Belum ada ulasan untuk produk ini.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.black54,
-                            ),
-                          ),
-                        )
-                      else
-                        ...reviews
-                            .take(3)
-                            .map(
-                              (r) => Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: GestureDetector(
-                                  onTap: _openAllBuyerReviewsPage,
-                                  child: _ReviewBubble(review: r),
+                          const SizedBox(height: 10),
+                          if (reviews.isEmpty)
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF0F0F0),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const Text(
+                                'Belum ada ulasan untuk produk ini.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.black54,
                                 ),
                               ),
-                            ),
-                    ],
-                  );
-                },
-              ),
+                            )
+                          else
+                            ...reviews
+                                .take(3)
+                                .map(
+                                  (r) => Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: GestureDetector(
+                                      onTap: _openAllBuyerReviewsPage,
+                                      child: _ReviewBubble(review: r),
+                                    ),
+                                  ),
+                                ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: _BottomBar(
-        quantity: _quantity,
-        onQuantityChanged: (q) => setState(() => _quantity = q),
-        totalPrice: widget.discountPrice * _quantity,
-        formatPrice: _formatPrice,
-        onAddToCart: _addToCart,
-        onBuyNow: _buyNow,
-      ),
+          ),
+          bottomNavigationBar: _BottomBar(
+            quantity: effectiveQuantity,
+            maxStock: availableStock,
+            isOutOfStock: isOutOfStock,
+            onQuantityChanged: (q) => setState(() => _quantity = q),
+            totalPrice: widget.discountPrice * effectiveQuantity,
+            formatPrice: _formatPrice,
+            onAddToCart: () => _addToCart(availableStock),
+            onBuyNow: () => _buyNow(availableStock),
+          ),
+        );
+      },
     );
   }
 }
 
 class _ProductPhoto extends StatelessWidget {
   final String image;
+  final bool isOutOfStock;
   final VoidCallback onClose;
-  const _ProductPhoto({required this.image, required this.onClose});
+
+  const _ProductPhoto({
+    required this.image,
+    this.isOutOfStock = false,
+    required this.onClose,
+  });
 
   Widget _buildImage() {
     Widget fallback() => Container(
@@ -420,6 +599,32 @@ class _ProductPhoto extends StatelessWidget {
     return Stack(
       children: [
         _buildImage(),
+        if (isOutOfStock)
+          Positioned.fill(
+            child: Container(
+              color: Colors.black45,
+              alignment: Alignment.center,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.redAccent,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Text(
+                  'STOK HABIS',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+              ),
+            ),
+          ),
         Positioned(
           top: 44,
           right: 16,
@@ -594,6 +799,8 @@ class _ReviewBubble extends StatelessWidget {
 
 class _BottomBar extends StatelessWidget {
   final int quantity;
+  final int maxStock;
+  final bool isOutOfStock;
   final ValueChanged<int> onQuantityChanged;
   final int totalPrice;
   final String Function(int) formatPrice;
@@ -602,6 +809,8 @@ class _BottomBar extends StatelessWidget {
 
   const _BottomBar({
     required this.quantity,
+    required this.maxStock,
+    required this.isOutOfStock,
     required this.onQuantityChanged,
     required this.totalPrice,
     required this.formatPrice,
@@ -632,7 +841,7 @@ class _BottomBar extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Jumlah',
+                  isOutOfStock ? 'Jumlah' : 'Jumlah (Tersedia: $maxStock)',
                   style: TextStyle(
                     fontSize: 12.5,
                     color: kDarkGreen.withValues(alpha: 0.7),
@@ -646,7 +855,7 @@ class _BottomBar extends StatelessWidget {
                   child: Row(
                     children: [
                       IconButton(
-                        onPressed: quantity > 1
+                        onPressed: !isOutOfStock && quantity > 1
                             ? () => onQuantityChanged(quantity - 1)
                             : null,
                         icon: const Icon(Icons.remove, size: 18),
@@ -656,7 +865,7 @@ class _BottomBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        quantity.toString(),
+                        isOutOfStock ? '0' : quantity.toString(),
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
@@ -664,7 +873,9 @@ class _BottomBar extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       IconButton(
-                        onPressed: () => onQuantityChanged(quantity + 1),
+                        onPressed: !isOutOfStock && quantity < maxStock
+                            ? () => onQuantityChanged(quantity + 1)
+                            : null,
                         icon: const Icon(Icons.add, size: 18),
                         color: Colors.black87,
                         padding: const EdgeInsets.all(6),
@@ -682,11 +893,14 @@ class _BottomBar extends StatelessWidget {
                   width: 50,
                   height: 48,
                   child: OutlinedButton(
-                    onPressed: onAddToCart,
+                    onPressed: isOutOfStock ? null : onAddToCart,
                     style: OutlinedButton.styleFrom(
                       padding: EdgeInsets.zero,
                       foregroundColor: kDarkGreen,
-                      side: const BorderSide(color: kDarkGreen, width: 1.4),
+                      side: BorderSide(
+                        color: isOutOfStock ? Colors.black26 : kDarkGreen,
+                        width: 1.4,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
@@ -702,9 +916,11 @@ class _BottomBar extends StatelessWidget {
                   child: SizedBox(
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: onBuyNow,
+                      onPressed: isOutOfStock ? _showDisabledTap : onBuyNow,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: kDarkGreen,
+                        backgroundColor: isOutOfStock
+                            ? Colors.grey.shade400
+                            : kDarkGreen,
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -712,32 +928,40 @@ class _BottomBar extends StatelessWidget {
                       ),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Text(
-                              'Beli Sekarang',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13.5,
+                        child: isOutOfStock
+                            ? const Text(
+                                'Stok Habis',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13.5,
+                                ),
+                              )
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Text(
+                                    'Beli Sekarang',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    width: 1,
+                                    height: 14,
+                                    color: Colors.white.withValues(alpha: 0.4),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'Rp${formatPrice(totalPrice)}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Container(
-                              width: 1,
-                              height: 14,
-                              color: Colors.white.withValues(alpha: 0.4),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Rp${formatPrice(totalPrice)}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13.5,
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
                     ),
                   ),
@@ -749,4 +973,6 @@ class _BottomBar extends StatelessWidget {
       ),
     );
   }
+
+  void _showDisabledTap() {}
 }

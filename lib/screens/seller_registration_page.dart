@@ -1,10 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 
 import '../constants.dart';
-import '../services/seller_state.dart';
 import '../services/database_service.dart';
+import '../services/seller_state.dart';
 
 class SellerRegistrationPage extends StatefulWidget {
   const SellerRegistrationPage({super.key});
@@ -18,7 +18,9 @@ class _SellerRegistrationPageState extends State<SellerRegistrationPage> {
   final _namaTokoController = TextEditingController();
   final _nomorHpController = TextEditingController();
   final _alasanController = TextEditingController();
+
   bool _submitting = false;
+  String? _namaTokoWarning;
 
   static const _kategoriOptions = [
     'Makanan Berat',
@@ -38,8 +40,81 @@ class _SellerRegistrationPageState extends State<SellerRegistrationPage> {
     super.dispose();
   }
 
-  void _submit() async {
+  /// Mengecek apakah nama toko sudah dipakai oleh tenant lain di koleksi 'tenants'
+  Future<bool> _isNamaTokoSudahAda(String namaToko, String currentUid) async {
+    final normalized = namaToko.trim().toLowerCase();
+
+    // 1. Cek cepat lewat field namaTokoLower
+    final byLower = await FirebaseFirestore.instance
+        .collection('tenants')
+        .where('namaTokoLower', isEqualTo: normalized)
+        .get();
+
+    for (final doc in byLower.docs) {
+      if (doc.id != currentUid) {
+        return true;
+      }
+    }
+
+    // 2. Fallback untuk data lama di 'tenants' yang belum punya field namaTokoLower
+    final allTenants = await FirebaseFirestore.instance
+        .collection('tenants')
+        .get();
+
+    for (final doc in allTenants.docs) {
+      if (doc.id == currentUid) continue;
+      final data = doc.data();
+      final existingName = (data['namaToko'] ?? data['name'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (existingName.isNotEmpty && existingName == normalized) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  Future<void> _showDuplicateStoreWarning(String namaToko) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Nama Toko Sudah Ada',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Nama toko "$namaToko" sudah terdaftar oleh pengguna lain di BazarUSU. '
+          'Silakan gunakan nama toko yang berbeda.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text(
+              'Ganti Nama Toko',
+              style: TextStyle(color: kDarkGreen, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _submit() async {
     if (_submitting) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _namaTokoWarning = null);
+
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _submitting = true);
@@ -58,37 +133,62 @@ class _SellerRegistrationPageState extends State<SellerRegistrationPage> {
         return;
       }
 
+      final namaToko = _namaTokoController.text.trim();
+      final nomorHp = _nomorHpController.text.trim();
+      final alasan = _alasanController.text.trim();
+
+      // Cek apakah nama toko sudah dipakai pengguna lain
+      final isDuplicate = await _isNamaTokoSudahAda(namaToko, user.uid);
+      if (isDuplicate) {
+        if (!mounted) return;
+        setState(() {
+          _submitting = false;
+          _namaTokoWarning =
+              'Nama toko "$namaToko" sudah digunakan. Silakan pilih nama lain.';
+        });
+        await _showDuplicateStoreWarning(namaToko);
+        return;
+      }
+
+      final tenantRef = FirebaseFirestore.instance
+          .collection('tenants')
+          .doc(user.uid);
+      final existingTenant = await tenantRef.get();
+      final isNewTenant = !existingTenant.exists;
+
       // 1. Simpan data toko ke Cloud Firestore koleksi 'tenants'
       await DatabaseService().registerTenant(
         uid: user.uid,
-        namaToko: _namaTokoController.text.trim(),
+        namaToko: namaToko,
         kategori: _kategori,
-        nomorHp: _nomorHpController.text.trim(),
-        deskripsi: _alasanController.text.trim(),
+        nomorHp: nomorHp,
+        deskripsi: alasan,
       );
 
-      // Pastikan field 'kategori' dan 'nomorHp' tersimpan di dokumen tenant tersebut
-      await FirebaseFirestore.instance.collection('tenants').doc(user.uid).set({
+      // Pastikan field 'kategori', 'nomorHp', dan 'namaTokoLower' tersimpan
+      await tenantRef.set({
+        'namaToko': namaToko,
+        'namaTokoLower': namaToko.toLowerCase(),
         'kategori': _kategori,
-        'nomorHp': _nomorHpController.text.trim(),
+        'nomorHp': nomorHp,
       }, SetOptions(merge: true));
 
-      // 2. Otomatis daftarkan / update Jenis Bazar di koleksi 'bazaar_categories'
+      // 2. Daftarkan / update Jenis Bazar di 'bazaar_categories' (hanya increment jika toko baru)
       await FirebaseFirestore.instance
           .collection('bazaar_categories')
-          .doc(_kategori) // Pakai nama kategori sebagai ID agar tidak duplikat
+          .doc(_kategori)
           .set({
             'nama': _kategori,
-            'jumlahToko': FieldValue.increment(1),
+            if (isNewTenant) 'jumlahToko': FieldValue.increment(1),
             'createdAt': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
 
       // Simpan juga ke state lokal jika dipakai
       SellerAccountState.instance.submitApplication(
-        namaToko: _namaTokoController.text.trim(),
+        namaToko: namaToko,
         kategori: _kategori,
-        nomorHp: _nomorHpController.text.trim(),
-        alasan: _alasanController.text.trim(),
+        nomorHp: nomorHp,
+        alasan: alasan,
       );
 
       if (!mounted) return;
@@ -109,8 +209,8 @@ class _SellerRegistrationPageState extends State<SellerRegistrationPage> {
           actions: [
             TextButton(
               onPressed: () {
-                Navigator.pop(dialogContext); // tutup dialog
-                Navigator.pop(context); // kembali ke halaman sebelumnya
+                Navigator.pop(dialogContext);
+                Navigator.pop(context);
               },
               child: const Text('OK'),
             ),
@@ -158,16 +258,44 @@ class _SellerRegistrationPageState extends State<SellerRegistrationPage> {
                 ),
               ),
               const SizedBox(height: 24),
-              _FieldLabel('Nama Toko'),
+              const _FieldLabel('Nama Toko'),
               const SizedBox(height: 8),
               TextFormField(
                 controller: _namaTokoController,
                 decoration: _fieldDecoration('Contoh: Kedai Ciau'),
+                onChanged: (_) {
+                  if (_namaTokoWarning != null) {
+                    setState(() => _namaTokoWarning = null);
+                  }
+                },
                 validator: (v) =>
                     (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
               ),
+              if (_namaTokoWarning != null) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      color: Colors.redAccent,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _namaTokoWarning!,
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 18),
-              _FieldLabel('Kategori'),
+              const _FieldLabel('Kategori'),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
                 initialValue: _kategori,
@@ -178,7 +306,7 @@ class _SellerRegistrationPageState extends State<SellerRegistrationPage> {
                 onChanged: (v) => setState(() => _kategori = v ?? _kategori),
               ),
               const SizedBox(height: 18),
-              _FieldLabel('Nomor WhatsApp'),
+              const _FieldLabel('Nomor WhatsApp'),
               const SizedBox(height: 8),
               TextFormField(
                 controller: _nomorHpController,
@@ -188,7 +316,7 @@ class _SellerRegistrationPageState extends State<SellerRegistrationPage> {
                     (v == null || v.trim().isEmpty) ? 'Wajib diisi' : null,
               ),
               const SizedBox(height: 18),
-              _FieldLabel('Alasan / Deskripsi Toko'),
+              const _FieldLabel('Alasan / Deskripsi Toko'),
               const SizedBox(height: 8),
               TextFormField(
                 controller: _alasanController,

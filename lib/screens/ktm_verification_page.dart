@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 
 import '../constants.dart';
 import '../widgets/auth_widgets.dart';
@@ -26,31 +26,34 @@ class KtmVerificationPage extends StatefulWidget {
 }
 
 class _KtmVerificationPageState extends State<KtmVerificationPage> {
-  Uint8List? _imageBytes; // Menyimpan bytes gambar agar aman di Web & HP
+  Uint8List? _imageBytes;
+  bool _isSubmitting = false;
   final ImagePicker _picker = ImagePicker();
 
   Future<void> _pickImage(ImageSource source) async {
     try {
       final XFile? pickedFile = await _picker.pickImage(
         source: source,
-        imageQuality: 80,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 50,
       );
 
       if (pickedFile != null) {
         final bytes = await pickedFile.readAsBytes();
+        if (!mounted) return;
         setState(() {
           _imageBytes = bytes;
         });
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal mengambil gambar: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal mengambil gambar: $e'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
     }
   }
 
@@ -113,7 +116,7 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
-      builder: (BuildContext context) {
+      builder: (BuildContext sheetContext) {
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 16),
@@ -125,24 +128,22 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                // Jika di Web, kamera mungkin tidak tersedia langsung, tapi tetap kita sediakan
                 if (!kIsWeb)
-                  if (!kIsWeb)
-                    ListTile(
-                      leading: const Icon(Icons.camera_alt, color: kDarkGreen),
-                      title: const Text('Ambil lewat Kamera'),
-                      onTap: () {
-                        Navigator.pop(context);
-                        _requestAndPickImage(ImageSource.camera);
-                      },
-                    ),
+                  ListTile(
+                    leading: const Icon(Icons.camera_alt, color: kDarkGreen),
+                    title: const Text('Ambil lewat Kamera'),
+                    onTap: () {
+                      Navigator.pop(sheetContext);
+                      _requestAndPickImage(ImageSource.camera);
+                    },
+                  ),
                 ListTile(
                   leading: const Icon(Icons.photo_library, color: kDarkGreen),
                   title: Text(
                     kIsWeb ? 'Pilih File KTM' : 'Pilih dari Galeri/File',
                   ),
                   onTap: () {
-                    Navigator.pop(context);
+                    Navigator.pop(sheetContext);
                     _requestAndPickImage(ImageSource.gallery);
                   },
                 ),
@@ -155,6 +156,8 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
   }
 
   Future<void> _submitVerification() async {
+    if (_isSubmitting) return;
+
     if (_imageBytes == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -176,16 +179,25 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
       return;
     }
 
+    setState(() {
+      _isSubmitting = true;
+    });
+
     try {
-      // Ubah bytes gambar ke string base64
       final base64Ktm = base64Encode(_imageBytes!);
 
-      // Simpan foto KTM dan status verifikasi ke Cloud Firestore
+      // Batas aman ukuran string dokumen Firestore (~750 KB karakter)
+      if (base64Ktm.length > 750000) {
+        throw Exception(
+          'Ukuran foto terlalu besar untuk disimpan ke Firestore. Coba pilih foto dengan resolusi lebih kecil.',
+        );
+      }
+
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
         'ktmPhoto': base64Ktm,
-        'ktmStatus': 'pending', // Status: pending, approved, rejected
-        'nim': widget.userNim,
-        'nama': widget.userName,
+        'ktmStatus': 'pending',
+        'nim': widget.userNim.trim(),
+        'nama': widget.userName.trim(),
         'submittedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
@@ -200,8 +212,6 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
         ),
       );
 
-      // Berhasil verifikasi dan masuk ke HomePageUser
-      // Ganti bagian Navigator ini di _submitVerification:
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (_) => const KtmPendingPage()),
@@ -215,6 +225,12 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
           backgroundColor: Colors.redAccent,
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
     }
   }
 
@@ -254,10 +270,8 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
               style: TextStyle(fontSize: 14, color: Colors.black87),
             ),
             const SizedBox(height: 24),
-
-            // Area Tampilan / Input Foto KTM
             GestureDetector(
-              onTap: _showImagePickerOptions,
+              onTap: _isSubmitting ? null : _showImagePickerOptions,
               child: Container(
                 height: 220,
                 decoration: BoxDecoration(
@@ -276,7 +290,6 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            // Menggunakan Image.memory agar aman di Web maupun HP
                             Image.memory(_imageBytes!, fit: BoxFit.cover),
                             Positioned(
                               bottom: 8,
@@ -334,11 +347,14 @@ class _KtmVerificationPageState extends State<KtmVerificationPage> {
               ),
             ),
             const SizedBox(height: 32),
-
-            AuthButton(
-              text: 'Selesaikan Pendaftaran',
-              onPressed: _submitVerification,
-            ),
+            _isSubmitting
+                ? const Center(
+                    child: CircularProgressIndicator(color: kDarkGreen),
+                  )
+                : AuthButton(
+                    text: 'Selesaikan Pendaftaran',
+                    onPressed: _submitVerification,
+                  ),
           ],
         ),
       ),
